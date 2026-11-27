@@ -78,8 +78,8 @@ test('selects the exact UTC date and uses the official VWAP field', () => {
 });
 
 test('distinguishes missing daily candles, zero volume and incompatible data', () => {
-  assert.deepEqual(decodeDailyQuote(candles(daily(yesterday - DAY_SECONDS, 30)), yesterday), { status: 'no-trades' });
-  assert.deepEqual(decodeDailyQuote(candles(), yesterday), { status: 'no-trades' });
+  assert.deepEqual(decodeDailyQuote(candles(daily(yesterday - DAY_SECONDS, 30)), yesterday), { status: 'missing' });
+  assert.deepEqual(decodeDailyQuote(candles(), yesterday), { status: 'missing' });
   assert.deepEqual(decodeDailyQuote(candles(daily(yesterday, null, 0)), yesterday), { status: 'no-trades' });
   assert.deepEqual(decodeDailyQuote(candles(daily(yesterday, null)), yesterday), { status: 'unavailable' });
   assert.deepEqual(decodeDailyQuote(candles(daily(yesterday * 1000 + 1, 8)), yesterday), { status: 'unavailable' });
@@ -95,8 +95,8 @@ test('a two-day period includes both completed days and excludes the current day
     daily(timestamp, 10, 25),
     daily(timestamp + DAY_SECONDS, 200, 500),
   ), timestamp);
-  assert.deepEqual(periodQuote(series, timestamp, 1), { status: 'price', vwap: 10, daysWithTrades: 1 });
-  assert.deepEqual(periodQuote(series, timestamp, 2), { status: 'price', vwap: 7, daysWithTrades: 2 });
+  assert.deepEqual(periodQuote(series, timestamp, 1), { status: 'price', vwap: 10, coveredDays: 1, daysWithTrades: 1 });
+  assert.deepEqual(periodQuote(series, timestamp, 2), { status: 'price', vwap: 7, coveredDays: 2, daysWithTrades: 2 });
   assert.equal(globalThis.scwvDates.dateRange(date, 1), '2027-01-01 UTC');
   assert.equal(globalThis.scwvDates.dateRange(date, 2), '2026-12-31 – 2027-01-01 UTC');
 });
@@ -120,6 +120,7 @@ test('reuses native series immediately and weights the chosen days by volume', a
   const quote = (await sim.service(config)).quotes[0];
   assert.equal(quote.vwap, 8.875);
   assert.equal(quote.days, 3);
+  assert.equal(quote.coveredDays, 3);
   assert.equal(quote.daysWithTrades, 2);
   assert.equal(quote.source, 'native');
   const [dailyPrice, missing] = (await sim.service({ ...config, daysByQuality: { 5: 1 } })).quotes;
@@ -233,7 +234,7 @@ test('migrates per-grade quotes and keeps them through a failed UTC rollover', a
   const sim = scenario(({ stage, time, quality }, count) => {
     assert.equal(stage, 'chart');
     if (count === 1) return { status: 503 };
-    if (quality === 6) return { status: 200, data: candles() };
+    if (quality === 6) return { status: 200, data: candles(daily(tradingDay(time).timestamp, null, 0)) };
     return { status: 200, data: candles(daily(tradingDay(time).timestamp, 9 + quality / 10)) };
   });
   sim.local.values.quoteCache = {
@@ -275,7 +276,8 @@ test('migrates per-grade quotes and keeps them through a failed UTC rollover', a
   assert.equal(empty.quotes[0].previous.vwap, 8.5);
   sim.advance();
   const updated = await sim.service(mixedDays);
-  assert.equal(updated.quotes[2].vwap, 9.7);
+  assert.equal(updated.quotes[2].vwap, 9.2);
+  assert.equal(updated.quotes[2].coveredDays, 2);
   assert.equal(updated.quotes[2].previous, undefined);
   assert.equal(updated.quotes[0].previous.vwap, 8.5);
 
@@ -287,6 +289,69 @@ test('migrates per-grade quotes and keeps them through a failed UTC rollover', a
   assert.ok(sim.calls.slice(1).every((call, index) => call.time - sim.calls[index].time >= REQUEST_INTERVAL_MS));
   await sim.restart()(mixedDays);
   assert.equal(sim.calls.length, 4);
+});
+
+test('retains the last price while yesterday’s candle is missing and retries after 30 minutes', async () => {
+  const midnight = tradingDay(GAME_DAY).nextDay;
+  const latest = yesterday + DAY_SECONDS;
+  const sim = scenario(({ stage }, count) => {
+    assert.equal(stage, 'chart');
+    return { status: 200, data: count === 1
+      ? candles(daily(yesterday, 8.5, 100), daily(latest + DAY_SECONDS, 99))
+      : candles(daily(latest, 10, 300)) };
+  });
+  sim.session.values.chartToken = 'test-token';
+  const chart = { realm: 0, resource: 16, quality: 5 };
+  const q5 = { ...stock, qualities: [5] };
+  await sim.service.rememberNative({ ...chart, data: candles(daily(yesterday, 8.5, 100)) });
+  sim.advance(midnight - GAME_DAY);
+
+  const next = await sim.service(q5);
+  assert.equal(next.quotes[0].status, 'missing');
+  assert.equal(next.quotes[0].previous.vwap, 8.5);
+  assert.equal(next.quotes[0].previous.date, '2026-11-24');
+  assert.equal(next.refreshAt, midnight + 30 * 60_000);
+  assert.equal(await sim.service.rememberNative({ ...chart, data: candles() }), false);
+
+  sim.advance(30 * 60_000 - 1);
+  assert.deepEqual(await sim.restart()(q5), next);
+  assert.equal(sim.calls.length, 1);
+  sim.advance(1);
+  const [updated] = (await sim.restart()({ ...q5, daysByQuality: { 5: 2 } })).quotes;
+  assert.equal(updated.vwap, 9.625);
+  assert.equal(updated.coveredDays, 2);
+  assert.equal(updated.previous, undefined);
+
+  sim.advance();
+  assert.equal((await sim.restart()(q5)).quotes[0].vwap, 10);
+  assert.equal(sim.calls.length, 2);
+});
+
+test('reopens a cache that stamped an absent candle as saved and stops after one missing-candle retry', async () => {
+  const sim = scenario(() => ({ status: 200, data: candles() }));
+  const q5 = { ...stock, qualities: [5] };
+  const day = tradingDay(GAME_DAY);
+  sim.session.values.chartToken = 'test-token';
+  sim.local.values.quoteCache = {
+    format: 4,
+    entries: { '0/16/5': { saved: {
+      date: day.date, series: [[yesterday - DAY_SECONDS, 250, 8.5]], source: 'automatic',
+    } } },
+  };
+
+  const [stale] = (await sim.service({ ...q5, request: undefined })).quotes;
+  assert.equal(stale.previous.date, '2026-11-23');
+  assert.equal(stale.previous.vwap, 8.5);
+  assert.equal((await sim.service(q5)).quotes[0].status, 'missing');
+
+  sim.advance(30 * 60_000);
+  const exhausted = await sim.restart()(q5);
+  assert.equal(exhausted.quotes[0].status, 'missing');
+  assert.equal(exhausted.quotes[0].previous.vwap, 8.5);
+  assert.equal(exhausted.refreshAt, day.nextDay);
+  sim.advance(30 * 60_000);
+  assert.deepEqual(await sim.restart()(q5), exhausted);
+  assert.equal(sim.calls.length, 2);
 });
 
 test('a native response for a request started before midnight cannot publish an unfinished candle', async () => {

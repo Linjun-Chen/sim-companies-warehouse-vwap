@@ -13,6 +13,7 @@
   const timeFormats = new Map();
   const statuses = {
     'cache-only': 'cacheMissing',
+    missing: 'candleMissing',
     'sign-in': 'signIn',
     forbidden: 'forbidden',
     'rate-limited': 'rateLimited',
@@ -287,6 +288,7 @@
   function quoteStatus(quote, stage, text) {
     if (!quote) return text('checking');
     if (quote.status === 'no-trades') return text(quote.days === 1 ? 'noTradesYesterday' : 'noTradesPeriod');
+    if (quote.status === 'missing' && quote.coveredDays > 0) return text('coverageMissing', quote.coveredDays, quote.days);
     if (quote.status === 'queued') {
       if (quote.detail?.issue === 'renew-token') return text('renewingToken');
       if (quote.retryAt <= Date.now()) return text(stage === 'token' ? 'gettingToken' : 'checkingChart');
@@ -333,8 +335,8 @@
       if (snapshot?.date !== date) continue;
       for (const quality of qualities) {
         const { days } = priceRule(preferences, resource, quality);
-        const status = quotes.get(`${resource}/${quality}/${days}`)?.status;
-        if (status === 'price' || status === 'no-trades') updated += 1;
+        const quote = quotes.get(`${resource}/${quality}/${days}`);
+        if (quote?.status === 'price' || quote?.status === 'no-trades' || quote?.coveredDays > 0) updated += 1;
       }
     }
     const summaryLabel = text('overviewSummary', updated, total);
@@ -419,9 +421,10 @@
         }
         if (stalePrice && showChart) children.push(chartLink(chart, quality, text));
         const source = text(price.source === 'native' ? 'nativeSource' : 'officialSource');
-        const coverage = days > 1 && Number.isInteger(price.daysWithTrades)
-          ? text('tradingDays', price.daysWithTrades, days) : '';
-        if (coverage && display.coverage) {
+        const incomplete = price.coveredDays < days;
+        const coverage = incomplete ? text('coverageMissing', price.coveredDays, days)
+          : days > 1 && Number.isInteger(price.daysWithTrades) ? text('tradingDays', price.daysWithTrades, days) : '';
+        if (incomplete || (coverage && display.coverage)) {
           const count = document.createElement('small');
           count.textContent = coverage;
           children.push(count);

@@ -56,6 +56,8 @@
   "nativeSource": {"message":"График в игре"},
   "officialSource": {"message":"Официальные дневные свечи"},
   "tradingDays": {"message":"Дни со сделками: {0} из {1}"},
+  "candleMissing": {"message":"Дневная свеча отсутствует"},
+  "coverageMissing": {"message":"Данные неполные ({0}/{1} дн.)"},
   "chart": {"message":"Дневной график"},
   "chartHint": {"message":"Откройте график Q{0} и выберите дневной интервал, чтобы прочитать данные"},
   "chartToken": {"message":"Токен графика"},

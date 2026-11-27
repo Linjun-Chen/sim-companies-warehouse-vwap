@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Graphique du jeu"},
   "officialSource": {"message":"Bougies journalières officielles"},
   "tradingDays": {"message":"Jours avec des transactions · {0}/{1}"},
+  "candleMissing": {"message":"Donnée journalière manquante"},
+  "coverageMissing": {"message":"Couverture incomplète ({0}/{1} jours)"},
   "chart": {"message":"Graphique journalier"},
   "chartHint": {"message":"Ouvrez le graphique Q{0} et choisissez la vue journalière pour lire les données"},
   "chartToken": {"message":"Jeton du graphique"},

@@ -19,5 +19,5 @@
     return `${firstDate} – ${lastDate} UTC`;
   }
 
-  globalThis.scwvDates = { DAY_MS, DAY_SECONDS, tradingDay, periodStart, dateRange };
+  globalThis.scwvDates = { DAY_MS, DAY_SECONDS, isoDate, tradingDay, periodStart, dateRange };
 })();

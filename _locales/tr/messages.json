@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Oyun içi grafik"},
   "officialSource": {"message":"Resmî günlük mumlar"},
   "tradingDays": {"message":"{1} günün {0} gününde işlem var"},
+  "candleMissing": {"message":"Günlük mum verisi eksik"},
+  "coverageMissing": {"message":"Eksik kapsama ({0}/{1} gün)"},
   "chart": {"message":"Günlük grafik"},
   "chartHint": {"message":"Verileri okumak için Q{0} grafiğini açıp günlük görünümü seçin"},
   "chartToken": {"message":"Grafik erişim belirteci"},

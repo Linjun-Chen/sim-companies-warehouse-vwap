@@ -23,13 +23,13 @@ To update, extract the new files over the original folder. Click **Reload** on t
 
 The period can span 1 to 365 calendar days and ends at yesterday’s UTC close. One day uses yesterday. Two days include yesterday and the day before.
 
-Period VWAP = Σ (daily VWAP × daily volume) ÷ Σ (daily volume). If 100 units trade at a daily VWAP of $8.000 and 300 at $10.000, the combined VWAP is $9.500. A 5% discount gives $9.025 before display rounding. Days without trades carry zero weight. If there are no trades in the period, the row shows a message.
+Period VWAP = Σ (daily VWAP × daily volume) ÷ Σ (daily volume). If 100 units trade at a daily VWAP of $8.000 and 300 at $10.000, the combined VWAP is $9.500. A 5% discount gives $9.025 before display rounding. Daily candles with zero volume carry zero weight. Quotes show how many days the data covers if any candles are missing.
 
 ## Data and refresh
 
 Opening the in-game daily chart can fill the quote cache. With auto-fetch enabled, the extension uses the game’s existing inventory list to queue missing quotes for stocked products and qualities in the current realm. You can also limit auto-fetch to the open product. All tabs share one cache and a minimum five-minute interval between extension requests.
 
-Quotes refresh at midnight UTC on open warehouse pages. The previous quote keeps its actual date until new data arrives. Reopening a warehouse page uses its local cache and checks for missing data.
+Quotes refresh at midnight UTC on open warehouse pages. The previous quote keeps its actual date until new data arrives. If yesterday's candle is missing, the extension checks again after about 30 minutes. Reopening a warehouse page uses its local cache and checks for missing data.
 
 ## Development
 

@@ -56,6 +56,8 @@
   "nativeSource": {"message":"From the in-game chart"},
   "officialSource": {"message":"Official daily candles"},
   "tradingDays": {"message":"Trades on {0} of {1} days"},
+  "candleMissing": {"message":"Daily candle missing"},
+  "coverageMissing": {"message":"Incomplete coverage ({0}/{1} days)"},
   "chart": {"message":"Chart"},
   "chartHint": {"message":"Open the Q{0} chart and choose Day to read the data"},
   "chartToken": {"message":"Chart token"},

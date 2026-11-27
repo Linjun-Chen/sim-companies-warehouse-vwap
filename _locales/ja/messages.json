@@ -56,6 +56,8 @@
   "nativeSource": {"message":"ゲーム内チャート"},
   "officialSource": {"message":"公式の日足"},
   "tradingDays": {"message":"{1} 日中 {0} 日に取引あり"},
+  "candleMissing": {"message":"対象日の日足データなし"},
+  "coverageMissing": {"message":"日足データ不足（{0}/{1} 日）"},
   "chart": {"message":"日足"},
   "chartHint": {"message":"Q{0} のチャートを開き、日足を選んでデータを取得"},
   "chartToken": {"message":"チャートのトークン"},

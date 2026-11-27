@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Wykres w grze"},
   "officialSource": {"message":"Oficjalne świece dzienne"},
   "tradingDays": {"message":"Transakcje w {0} z {1} dni"},
+  "candleMissing": {"message":"Brak danych z tego dnia"},
+  "coverageMissing": {"message":"Niepełne dane ({0}/{1} dni)"},
   "chart": {"message":"Wykres dzienny"},
   "chartHint": {"message":"Otwórz wykres Q{0} i wybierz interwał dzienny, aby odczytać dane"},
   "chartToken": {"message":"Token wykresu"},

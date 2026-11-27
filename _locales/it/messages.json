@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Grafico del gioco"},
   "officialSource": {"message":"Candele giornaliere ufficiali"},
   "tradingDays": {"message":"Scambi in {0} giorni su {1}"},
+  "candleMissing": {"message":"Candela giornaliera mancante"},
+  "coverageMissing": {"message":"Copertura incompleta ({0}/{1} giorni)"},
   "chart": {"message":"Grafico giornaliero"},
   "chartHint": {"message":"Apri il grafico Q{0} e seleziona la vista giornaliera per leggere i dati"},
   "chartToken": {"message":"Token del grafico"},

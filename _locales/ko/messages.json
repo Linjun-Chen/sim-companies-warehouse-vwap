@@ -56,6 +56,8 @@
   "nativeSource": {"message":"게임 내 차트"},
   "officialSource": {"message":"공식 일봉"},
   "tradingDays": {"message":"{1}일 중 {0}일 거래"},
+  "candleMissing": {"message":"해당 일봉 데이터 없음"},
+  "coverageMissing": {"message":"일봉 데이터 부족 ({0}/{1}일)"},
   "chart": {"message":"일봉"},
   "chartHint": {"message":"Q{0} 차트를 열고 일봉을 선택해 데이터를 읽으세요"},
   "chartToken": {"message":"차트 토큰"},

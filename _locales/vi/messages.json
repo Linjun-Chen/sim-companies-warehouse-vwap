@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Biểu đồ trong trò chơi"},
   "officialSource": {"message":"Nến ngày chính thức"},
   "tradingDays": {"message":"Có giao dịch trong {0}/{1} ngày"},
+  "candleMissing": {"message":"Thiếu nến ngày"},
+  "coverageMissing": {"message":"Thiếu dữ liệu ({0}/{1} ngày)"},
   "chart": {"message":"Biểu đồ ngày"},
   "chartHint": {"message":"Mở biểu đồ Q{0} và chọn khung ngày để đọc dữ liệu"},
   "chartToken": {"message":"Mã truy cập biểu đồ"},

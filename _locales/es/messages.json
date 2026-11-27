@@ -56,6 +56,8 @@
   "nativeSource": {"message":"Gráfico del juego"},
   "officialSource": {"message":"Velas diarias oficiales"},
   "tradingDays": {"message":"Operaciones en {0} de {1} días"},
+  "candleMissing": {"message":"Falta la vela diaria"},
+  "coverageMissing": {"message":"Cobertura incompleta ({0}/{1} días)"},
   "chart": {"message":"Gráfico diario"},
   "chartHint": {"message":"Abre el gráfico Q{0} y elige la vista diaria para leer los datos"},
   "chartToken": {"message":"Token del gráfico"},

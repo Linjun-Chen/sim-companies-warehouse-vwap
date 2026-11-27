@@ -143,9 +143,10 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     assert.ok(chart);
     const quality = Number(chart[1]);
     if (now === midnight) await new Promise(resolve => { finishRequest = resolve; });
+    const { timestamp } = tradingDay(now === midnight ? now - 1 : now);
     return Response.json({
       interval: '1d',
-      candles: [[tradingDay(now).timestamp, 7, 10, 6, 9, 50, (now < midnight ? 8 : 9) + quality / 10]],
+      candles: [[timestamp, 7, 10, 6, 9, 50, (now <= midnight ? 8 : 9) + quality / 10]],
     });
   };
 
@@ -260,17 +261,22 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
 
   finishRequest();
   await settle();
-  assert.match(line(0).textContent, /3 日 VWAP \$9\.000/);
-  assert.equal(line(0).dataset.state, 'price');
+  assert.match(line(0).textContent, /上次 3 日 VWAP \$8\.000.*2026-11-24 UTC · 昨日日线暂缺/);
+  assert.equal(line(0).dataset.state, 'stale');
   assert.equal(line(5).dataset.state, 'stale');
   await reopen();
   assert.match(line(5).textContent, /上次 3 日 VWAP \$8\.500.*2026-11-24 UTC/);
   assert.equal(requests.length, 15);
+
+  await advance(REQUEST_INTERVAL_MS);
+  assert.match(line(1).textContent, /3 日 VWAP \$8\.600.*日线覆盖不足（2\/3 天）/);
+  assert.equal(line(1).dataset.state, 'price');
+  assert.equal(requests.length, 16);
 
   window.document.querySelector('#stock a').href = '/zh-CN/encyclopedia/1/resource/16/';
   await settle();
   await advance(80);
   assert.match(line(5).textContent, /排队读取日线/);
   assert.doesNotMatch(line(5).textContent, /\$8\.500/);
-  assert.equal(requests.length, 15);
+  assert.equal(requests.length, 16);
 });

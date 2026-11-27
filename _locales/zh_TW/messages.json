@@ -56,6 +56,8 @@
   "nativeSource": {"message":"遊戲內建圖表"},
   "officialSource": {"message":"官方日 K 線"},
   "tradingDays": {"message":"{0}/{1} 天有成交"},
+  "candleMissing": {"message":"昨日 K 線暫缺"},
+  "coverageMissing": {"message":"日 K 線涵蓋不足（{0}/{1} 天）"},
   "chart": {"message":"日 K 線"},
   "chartHint": {"message":"開啟 Q{0} 圖表並選擇日 K 線以讀取資料"},
   "chartToken": {"message":"圖表權杖"},

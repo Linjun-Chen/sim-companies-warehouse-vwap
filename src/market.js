@@ -4,7 +4,7 @@ import './dates.js';
 export const GAME_ORIGIN = 'https://www.simcompanies.com';
 export const REQUEST_INTERVAL_MS = 5 * 60_000;
 export const { DAY_MS, tradingDay } = globalThis.scwvDates;
-const { DAY_SECONDS, periodStart } = globalThis.scwvDates;
+const { DAY_SECONDS, isoDate, periodStart } = globalThis.scwvDates;
 const ERROR_RETRY_MS = 30 * 60_000;
 const DISPATCH_WINDOW_MS = 5_000;
 const CACHE_FORMAT = 4;
@@ -31,7 +31,10 @@ export function decodeDailySeries(data, timestamp) {
     // Official chart tuple: epoch seconds, open, high, low, close, volume, VWAP.
     const volume = numberValue(candle[5]);
     const vwap = numberValue(candle[6]);
-    if (volume === 0) continue;
+    if (volume === 0) {
+      series.push([time, 0, null]);
+      continue;
+    }
     if (!Number.isFinite(volume) || volume <= 0 || !Number.isFinite(vwap) || vwap <= 0) return null;
     series.push([time, volume, vwap]);
   }
@@ -42,17 +45,21 @@ export function periodQuote(series, timestamp, days) {
   const start = periodStart(timestamp, days);
   let totalVolume = 0;
   let tradedValue = 0;
-  let count = 0;
+  let coveredDays = 0;
+  let daysWithTrades = 0;
   let lastVwap;
   for (const [date, volume, vwap] of series) {
     if (date < start || date > timestamp) continue;
+    coveredDays += 1;
+    if (volume === 0) continue;
     totalVolume += volume;
     tradedValue += vwap * volume;
     lastVwap = vwap;
-    count += 1;
+    daysWithTrades += 1;
   }
-  if (!count) return { status: 'no-trades' };
-  return { status: 'price', vwap: count === 1 ? lastVwap : tradedValue / totalVolume, daysWithTrades: count };
+  const coverage = { coveredDays, daysWithTrades };
+  if (!daysWithTrades) return { status: coveredDays === days ? 'no-trades' : 'missing', ...coverage };
+  return { status: 'price', vwap: daysWithTrades === 1 ? lastVwap : tradedValue / totalVolume, ...coverage };
 }
 
 function readCache(stored) {
@@ -68,10 +75,40 @@ function readCache(stored) {
   return cache;
 }
 
+function latestCandleDate(series) {
+  return isoDate(Math.max(...series.map(([timestamp]) => timestamp)));
+}
+
+function savedDate(saved) {
+  // Older caches could label an absent candle as saved. Read the actual end date.
+  if (saved?.series?.length) return latestCandleDate(saved.series);
+  if (saved?.status === 'price') return saved.date;
+}
+
+function mergeSaved(saved, series, day, source) {
+  if (!series.length) return saved;
+  const date = latestCandleDate(series);
+  const previousDate = savedDate(saved);
+  if (!saved?.series && previousDate > date) return saved;
+
+  const start = periodStart(day.timestamp, MAX_DAYS);
+  const points = new Map();
+  for (const point of saved?.series ?? []) {
+    if (point[0] >= start) points.set(point[0], point);
+  }
+  for (const point of series) points.set(point[0], point);
+  return {
+    date: previousDate > date ? previousDate : date,
+    series: [...points.values()],
+    source: previousDate > date ? saved.source : source,
+  };
+}
+
 function cachedQuote(saved, days) {
-  if (saved?.series) {
-    const timestamp = Date.parse(saved.date) / 1000;
-    return { ...periodQuote(saved.series, timestamp, days), source: saved.source };
+  const date = savedDate(saved);
+  if (!date) return;
+  if (saved.series) {
+    return { ...periodQuote(saved.series, Date.parse(date) / 1000, days), date, source: saved.source };
   }
   if (days === 1) return saved;
 }
@@ -133,16 +170,18 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     ]);
     const cache = readCache(storage.quoteCache);
     const key = ({ resource, quality }) => `${realm}/${resource}/${quality}`;
-    const quoteFor = target => {
+    const quotesFor = target => {
       const { saved, failure } = cache.entries[key(target)] ?? {};
-      const quote = saved?.date === day.date ? cachedQuote(saved, target.days) : undefined;
-      return quote ?? (failure?.date === day.date ? failure : undefined);
+      const quote = cachedQuote(saved, target.days);
+      const current = quote?.date === day.date ? quote : undefined;
+      const previous = quote?.date < day.date && quote.status === 'price' ? quote : undefined;
+      return { entry: current ?? (failure?.date === day.date ? failure : undefined), previous };
     };
     let nextRequestAt = storage.nextRequestAt ?? 0;
     let { chartToken, tokenError } = sessionData;
     let tokenRetryAt = tokenError?.retryAt ?? 0;
     const target = targets.find(pair => {
-      const entry = quoteFor(pair);
+      const { entry } = quotesFor(pair);
       return !entry || (entry.retryAt !== undefined && entry.retryAt <= now);
     });
 
@@ -176,10 +215,17 @@ export function createQuoteService({ local, session, clock = Date.now }) {
         const entryKey = key(target);
         const existing = cache.entries[entryKey] ?? {};
         const series = result.status === 200 && !result.issue ? decodeDailySeries(result.data, day.timestamp) : null;
+        let saved = existing.saved;
         let failure;
         if (series) {
-          cache.entries[entryKey] = { saved: { date: day.date, series, source: 'automatic' } };
-        } else if (result.status === 404 && !quoteFor(target)?.refreshToken) {
+          saved = mergeSaved(saved, series, day, 'automatic');
+          if (!series.some(([timestamp]) => timestamp === day.timestamp)) {
+            failure = { status: 'missing' };
+            if (existing.failure?.date !== day.date || existing.failure.status !== 'missing') {
+              failure.retryAt = Math.max(nextRequestAt, now + ERROR_RETRY_MS);
+            }
+          }
+        } else if (result.status === 404 && !quotesFor(target).entry?.refreshToken) {
           chartToken = undefined;
           await session.remove('chartToken');
           failure = { status: 'queued', retryAt: nextRequestAt, refreshToken: true, detail: { issue: 'renew-token' } };
@@ -191,31 +237,33 @@ export function createQuoteService({ local, session, clock = Date.now }) {
             retryAt: Math.max(nextRequestAt, now + ERROR_RETRY_MS),
           };
         }
-        if (failure) cache.entries[entryKey] = { ...existing, failure: { date: day.date, ...failure } };
+        const entry = {};
+        if (saved) entry.saved = saved;
+        if (failure) entry.failure = { date: day.date, ...failure };
+        cache.entries[entryKey] = entry;
         await local.set({ quoteCache: cache });
       }
     }
 
     let refreshAt = day.nextDay;
     const quotes = targets.map(target => {
-      const entry = quoteFor(target);
+      const { entry, previous } = quotesFor(target);
       const open = !entry || entry.retryAt !== undefined;
       const retryAt = autoFetch && open
         ? Math.max(nextRequestAt, tokenRetryAt, entry?.retryAt ?? 0)
         : undefined;
       if (autoFetch && open) refreshAt = Math.min(refreshAt, retryAt);
       const failure = open && now < tokenRetryAt ? tokenError : entry;
-      const saved = cache.entries[key(target)]?.saved;
-      const previous = saved?.date < day.date ? cachedQuote(saved, target.days) : undefined;
       return {
         ...target,
         status: failure?.status ?? (autoFetch ? 'queued' : 'cache-only'),
         detail: failure?.detail,
         vwap: entry?.vwap,
+        coveredDays: entry?.coveredDays,
         daysWithTrades: entry?.daysWithTrades,
         source: entry?.source,
         retryAt,
-        previous: previous?.status === 'price' ? { ...previous, date: saved.date } : undefined,
+        previous,
       };
     });
     return { date: day.date, refreshAt, stage: chartToken ? 'chart' : 'token', quotes };
@@ -223,14 +271,16 @@ export function createQuoteService({ local, session, clock = Date.now }) {
 
   async function rememberNative({ realm, resource, quality, data }, day) {
     const series = decodeDailySeries(data, day.timestamp);
-    if (!series) return false;
+    if (!series?.length) return false;
     const stored = await local.get(['quoteCache']);
     const cache = readCache(stored.quoteCache);
     const key = `${realm}/${resource}/${quality}`;
     const entry = cache.entries[key];
-    if (entry?.saved?.date > day.date) return false;
-    cache.entries[key] = { saved: { date: day.date, series, source: 'native' } };
-    if (entry?.failure?.date > day.date) cache.entries[key].failure = entry.failure;
+    if (savedDate(entry?.saved) > day.date) return false;
+    const saved = mergeSaved(entry?.saved, series, day, 'native');
+    if (saved === entry?.saved) return false;
+    cache.entries[key] = { saved };
+    if (entry?.failure?.date > saved.date) cache.entries[key].failure = entry.failure;
     await local.set({ quoteCache: cache });
     return true;
   }

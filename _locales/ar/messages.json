@@ -56,6 +56,8 @@
   "nativeSource": {"message":"الرسم البياني داخل اللعبة"},
   "officialSource": {"message":"الشموع اليومية الرسمية"},
   "tradingDays": {"message":"أيام التداول {0} من {1}"},
+  "candleMissing": {"message":"بيانات اليوم مفقودة"},
+  "coverageMissing": {"message":"تغطية غير مكتملة ({0}/{1} يوم)"},
   "chart": {"message":"الرسم البياني اليومي"},
   "chartHint": {"message":"افتح الرسم البياني للجودة Q{0} واختر العرض اليومي لقراءة البيانات"},
   "chartToken": {"message":"رمز الوصول إلى الرسم البياني"},

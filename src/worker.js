@@ -4,7 +4,7 @@ import './preferences.js';
 
 const { loadCatalog, languages } = globalThis.scwvI18n;
 const { patchProductRules, validDiscount } = globalThis.scwvPreferences;
-const { getQuotes, rememberNative } = createQuoteService({
+const { getQuotes, rememberNative, pruneCache } = createQuoteService({
   local: chrome.storage.local,
   session: chrome.storage.session,
 });
@@ -28,8 +28,10 @@ async function refreshOpenWarehouses() {
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name !== midnightAlarm) return;
   void scheduleMidnight();
+  void pruneCache();
   void refreshOpenWarehouses();
 });
+void pruneCache();
 void chrome.alarms.get(midnightAlarm).then(alarm => {
   if (!alarm) return scheduleMidnight();
 });

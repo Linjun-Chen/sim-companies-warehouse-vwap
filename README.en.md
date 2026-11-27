@@ -15,21 +15,21 @@ To update, extract the new files over the original folder. Click **Reload** on t
 ## Quote settings
 
 - On a product page, click the percentage next to the discounted price to edit the product default and the discounts for Q0 through Q12. Leave a field blank to inherit, or enter 0 for no discount. Saving recalculates prices immediately using locally stored quotes. If the discounted price is hidden, enable it under **Display and data**.
-- Set the default discount and number of days in the toolbar popup. The preview shows the exact UTC dates.
+- Set the default discount and choose yesterday, the day before yesterday, or both days in the toolbar popup. The preview shows the exact UTC dates.
 - Open **All settings** to change the interface language, display options, or per-product rules. Search by English name, Chinese name, or product ID. The overview uses Chinese product names in Simplified Chinese and English product names in the other languages. A blank field inherits the product or global setting. Quality overrides apply to Q0 through Q12.
 - The popup, settings, and warehouse quotes follow Chrome’s display language by default. Use the **Language** selector at the top of **All settings** to switch. **Display and data** controls the auto-fetch scope, visible fields, decimal places, number formatting, layout, and theme.
 
-## How the VWAP period works
+## How daily quotes work
 
-The period can span 1 to 365 calendar days and ends at yesterday’s UTC close. One day uses yesterday. Two days include yesterday and the day before.
+Yesterday and the day before yesterday follow UTC. Selecting both shows each day's official VWAP and discounted price on its own line. A saved one-day setting maps to yesterday. A saved setting of two or more days maps to both days.
 
-Period VWAP = Σ (daily VWAP × daily volume) ÷ Σ (daily volume). If 100 units trade at a daily VWAP of $8.000 and 300 at $10.000, the combined VWAP is $9.500. A 5% discount gives $9.025 before display rounding. Daily candles with zero volume carry zero weight. Quotes show how many days the data covers if any candles are missing.
+Each discounted price is the daily VWAP multiplied by (1 − discount rate). With a VWAP of $10.000 yesterday and $8.000 the day before, 5% off gives $9.500 and $7.600, respectively. Zero trading volume and missing candles have distinct messages for each day.
 
 ## Data and refresh
 
 Opening the in-game daily chart can fill the quote cache. With auto-fetch enabled, the extension uses the game’s existing inventory list to queue missing quotes for stocked products and qualities in the current realm. You can also limit auto-fetch to the open product. All tabs share one cache and a minimum five-minute interval between extension requests.
 
-Quotes refresh at midnight UTC on open warehouse pages. The previous quote keeps its actual date until new data arrives. If yesterday's candle is missing, the extension checks again after about 30 minutes. Reopening a warehouse page uses its local cache and checks for missing data.
+The local cache keeps the latest two completed UTC days per realm, product, and quality. Date and discount changes use the saved candles. At midnight UTC, yesterday's quote moves to the day before and older candles expire. Open warehouse pages check for the new daily candle. If a candle is missing, the extension checks again after about 30 minutes. Reopening a warehouse page uses its local cache and checks for missing data.
 
 ## Development
 

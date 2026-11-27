@@ -2,9 +2,8 @@
   border-inline-start: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   color: inherit;
   display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15em 0.62em;
+  flex-direction: column;
+  gap: 0.15em;
   margin-block: 0.15em;
   margin-inline-start: 0.62em;
   padding-inline-start: 0.62em;
@@ -17,17 +16,25 @@
   font-variant-numeric: tabular-nums;
 }
 
-.scwv-quote > span:not(.scwv-status) {
+.scwv-daily-quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15em 0.62em;
+  min-inline-size: 0;
+}
+
+.scwv-daily-quote > span:not(.scwv-status) {
   white-space: nowrap;
 }
 
-.scwv-quote > small {
+.scwv-daily-quote > small {
   font-size: 0.86em;
   opacity: 0.88;
   overflow-wrap: anywhere;
 }
 
-.scwv-quote > a {
+.scwv-daily-quote > a {
   color: inherit;
   font-size: 0.9em;
   text-decoration: underline;
@@ -35,7 +42,7 @@
   white-space: nowrap;
 }
 
-.scwv-quote > a:focus-visible {
+.scwv-daily-quote > a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }

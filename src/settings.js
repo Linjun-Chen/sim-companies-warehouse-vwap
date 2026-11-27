@@ -1,4 +1,4 @@
-import { MAX_DAYS, settingsKeys, readPreferences, patchSettings, onSave, setNotice, language, text } from './defaults.js';
+import { settingsKeys, readPreferences, readQuoteDays, patchSettings, onSave, setNotice, language, text } from './defaults.js';
 import './product-names.js';
 
 const productNames = globalThis.scwvProductNames;
@@ -12,21 +12,18 @@ const ruleForm = find('#product-rules');
 const ruleNotice = ruleForm.querySelector('output');
 const gradeTable = find('#quality-settings');
 const undo = ruleForm.querySelector('[type="reset"]');
-const base = [find('#product-defaults [name="discount"]'), find('#product-defaults [name="days"]')];
-base[1].max = MAX_DAYS;
+const base = [find('#product-defaults [name="discount"]'), find('#product-defaults [name="quoteDays"]')];
 
 const template = find('#quality-row');
 const rows = find('#quality-rows');
 const grades = [];
 for (let quality = 0; quality <= 12; quality += 1) {
   const row = template.content.firstElementChild.cloneNode(true);
-  const inputs = [...row.querySelectorAll('input')];
+  const inputs = [...row.querySelectorAll('input, select')];
   row.querySelector('th').textContent = 'Q' + quality;
-  inputs[1].max = MAX_DAYS;
   rows.append(row);
   grades.push(inputs);
 }
-const ruleInputs = [base, ...grades].flat();
 
 const keys = [...settingsKeys, 'knownProducts'];
 const stored = await chrome.storage.local.get(keys);
@@ -59,9 +56,10 @@ function updateProducts() {
 }
 
 function localizeProducts() {
-  grades.forEach(([discount, days], quality) => {
+  grades.forEach(([discount, quoteDays], quality) => {
     discount.setAttribute('aria-label', `Q${quality} ${text('discount')}`);
-    days.setAttribute('aria-label', `Q${quality} ${text('periodDays')}`);
+    quoteDays.setAttribute('aria-label', `Q${quality} ${text('quoteDays')}`);
+    for (const option of quoteDays.options) option.textContent = text(option.dataset.message);
   });
   if (productId) find('#product-name').textContent = productLabel(productId);
   updateProducts();
@@ -69,18 +67,16 @@ function localizeProducts() {
 
 function inheritValues() {
   base[0].placeholder = String(preferences.discount);
-  base[1].placeholder = String(preferences.days);
-  for (const [discount, days] of grades) {
+  for (const [discount] of grades) {
     discount.placeholder = base[0].value || base[0].placeholder;
-    days.placeholder = base[1].value || base[1].placeholder;
   }
 }
 
 function showRules() {
   const product = preferences.productRules[productId] ?? {};
-  function show([discount, days], rule) {
+  function show([discount, quoteDays], rule) {
     discount.value = discount.defaultValue = rule?.discount ?? '';
-    days.value = days.defaultValue = rule?.days ?? '';
+    quoteDays.value = quoteDays.dataset.saved = readQuoteDays(rule) ?? '';
   }
   show(base, product);
   grades.forEach((inputs, quality) => show(inputs, product.qualities?.[quality]));
@@ -89,12 +85,14 @@ function showRules() {
 }
 
 function hasDraft() {
-  return ruleInputs.some(input => input.value !== input.defaultValue || input.validity.badInput);
+  return [base, ...grades].some(([discount, quoteDays]) =>
+    discount.value !== discount.defaultValue || discount.validity.badInput ||
+    quoteDays.value !== quoteDays.dataset.saved);
 }
 
 function openProduct(id) {
   if (!Number.isSafeInteger(id) || id < 1) return;
-  if (id !== productId && hasDraft()) {
+  if (productId && id !== productId && hasDraft()) {
     setNotice(pickerNotice, 'saveDraftFirst');
     return;
   }
@@ -144,12 +142,12 @@ ruleForm.addEventListener('reset', event => {
 gradeTable.addEventListener('invalid', () => { gradeTable.open = true; }, true);
 
 onSave(ruleForm, async () => {
-  const changes = [base, ...grades].map(([discount, days], index) => {
+  const changes = [base, ...grades].map(([discount, quoteDays], index) => {
     const change = { quality: index === 0 ? null : index - 1 };
     if (discount.value !== discount.defaultValue) change.discount = discount.value === '' ? null : discount.valueAsNumber;
-    if (days.value !== days.defaultValue) change.days = days.value === '' ? null : days.valueAsNumber;
+    if (quoteDays.value !== quoteDays.dataset.saved) change.quoteDays = quoteDays.value || null;
     return change;
-  }).filter(change => 'discount' in change || 'days' in change);
+  }).filter(change => 'discount' in change || 'quoteDays' in change);
   stored.productRules = await patchProductRules(productId, changes);
   preferences = readPreferences(stored);
   showRules();
@@ -158,7 +156,7 @@ onSave(ruleForm, async () => {
 });
 
 const appearance = find('#appearance');
-const { autoFetch, scope, date, prices, chartLink, precision, layout, theme, overview, coverage, localizedNumbers } =
+const { autoFetch, scope, date, prices, chartLink, precision, layout, theme, overview, localizedNumbers } =
   appearance.elements;
 autoFetch.checked = preferences.autoFetch;
 scope.value = preferences.scope;
@@ -168,7 +166,6 @@ prices.value = preferences.display.vwap
   : 'discounted';
 chartLink.checked = preferences.display.chartLink;
 overview.checked = preferences.display.overview;
-coverage.checked = preferences.display.coverage;
 localizedNumbers.checked = preferences.display.localizedNumbers;
 precision.value = preferences.display.precision;
 layout.value = preferences.display.layout;
@@ -183,7 +180,6 @@ onSave(appearance, () => patchSettings({
     date: date.checked,
     chartLink: chartLink.checked,
     overview: overview.checked,
-    coverage: coverage.checked,
     localizedNumbers: localizedNumbers.checked,
     precision: precision.value === 'auto' ? 'auto' : Number(precision.value),
     layout: layout.value,

@@ -113,9 +113,8 @@ a {
 
 .hint, output { color: var(--muted); font-size: 0.875rem; }
 .hint { margin-block-start: 0.45rem; }
-#period-preview { color: CanvasText; }
-#period-preview:empty { display: none; }
-.calculation { margin-block-start: 0.3rem; font-size: 0.875rem; color: var(--muted); }
+#date-preview { display: flex; flex-wrap: wrap; gap: 0.15rem 0.75rem; }
+#date-preview:empty { display: none; }
 output:empty { display: none; }
 #picker-notice:not(:empty) { display: block; margin-block-start: 0.45rem; }
 
@@ -138,7 +137,9 @@ th, td {
 }
 th:first-child { width: 3.5rem; }
 thead th { font-size: 0.875rem; color: var(--muted); }
-table input[type="number"] { border-block-end: 0; min-height: 2rem; }
+th:nth-child(2) { width: 24%; }
+td:last-child { padding-inline-end: 0; }
+table input[type="number"], table select { border-block-end: 0; min-height: 2rem; }
 
 .advanced form { margin-block-start: 0.75rem; }
 .checks {
@@ -157,5 +158,5 @@ table input[type="number"] { border-block-end: 0; min-height: 2rem; }
 .popup a { font-size: 0.875rem; margin-inline-start: auto; }
 
 @media (max-width: 360px) {
-  .advanced .fields, .checks { grid-template-columns: 1fr; }
+  .fields, .checks { grid-template-columns: 1fr; }
 }

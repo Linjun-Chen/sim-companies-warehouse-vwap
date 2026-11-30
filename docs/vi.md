@@ -16,4 +16,6 @@ Xem giá bình quân gia quyền theo khối lượng giao dịch (VWAP) và đ�
 
 Ở trang sản phẩm, nhấn vào tỷ lệ phần trăm bên cạnh đơn giá sau giảm. Bạn có thể đặt mức giảm mặc định cho sản phẩm và mức giảm riêng từ Q0 đến Q12. Để trống sẽ dùng cài đặt ở cấp trên. Nhập 0 để áp dụng giá không giảm. Giá được tính lại ngay khi lưu.
 
+Trong menu tiện ích, bạn có thể xem giá hôm qua, hôm kia hoặc xem riêng từng ngày. Giá của hai ngày trọn vẹn gần nhất theo UTC được lưu trên thiết bị theo máy chủ, sản phẩm và cấp chất lượng. Trang hợp đồng đến hiển thị giá tham khảo cho các đề nghị đang chờ. Khi bật tự động lấy dữ liệu, tiện ích tra cả giá còn thiếu của sản phẩm và cấp chất lượng chưa có trong kho.
+
 Tiện ích mặc định theo ngôn ngữ hiển thị của Chrome. Mở tiện ích trên thanh công cụ rồi vào **Tất cả cài đặt → Ngôn ngữ** để thay đổi.

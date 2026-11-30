@@ -164,6 +164,12 @@
   margin-inline-start: 0;
 }
 
+.scwv-quote.scwv-contract-quote {
+  display: flex;
+  inline-size: fit-content;
+  margin-inline-start: 0;
+}
+
 .scwv-overview {
   margin-block-start: 1em;
   border-block-start: 1px solid color-mix(in srgb, currentColor 35%, transparent);

@@ -16,4 +16,6 @@ Per aggiornare l’estensione, sostituisci i file nella cartella caricata in pre
 
 Nella pagina del prodotto, fai clic sulla percentuale accanto al prezzo scontato. Puoi modificare lo sconto predefinito del prodotto e gli sconti da Q0 a Q12. Un campo vuoto eredita il valore del livello superiore. Inserisci 0 per applicare il prezzo senza sconto. Al salvataggio, i prezzi vengono ricalcolati subito.
 
+Nel menu dell’estensione puoi scegliere ieri, l’altro ieri o entrambi i giorni separatamente. Le quotazioni degli ultimi due giorni UTC completi rimangono sul dispositivo, suddivise per server, prodotto e qualità. I contratti in arrivo mostrano prezzi di riferimento per le offerte in sospeso. Il recupero automatico, se attivo, cerca le quotazioni mancanti anche per i prodotti e le qualità assenti dal magazzino.
+
 Per impostazione predefinita, l’estensione segue la lingua di Chrome. Per cambiarla, apri l’estensione dalla barra degli strumenti e vai su **Tutte le impostazioni → Lingua**.

@@ -1,6 +1,6 @@
 # Sim Companies Warehouse VWAP
 
-[Download the latest release](https://github.com/Linjun-Chen/sim-companies-warehouse-vwap/releases/latest) · [简体中文](README.md) · [15 languages](docs/README.md)
+[Download the latest release](https://github.com/Linjun-Chen/sim-companies-warehouse-vwap/releases/latest) · [简体中文](README.md) · [15 languages](docs/README.md) · [Privacy policy](PRIVACY.md)
 
 This Chrome extension reads official volume-weighted average prices (VWAP) for the products and qualities you have in stock. Quotes and discounted prices appear in the warehouse overview and on each product page.
 
@@ -27,9 +27,11 @@ Each discounted price is the daily VWAP multiplied by (1 − discount rate). Wit
 
 ## Data and refresh
 
-Opening the in-game daily chart can fill the quote cache. With auto-fetch enabled, the extension uses the game’s existing inventory list to queue missing quotes for stocked products and qualities in the current realm. You can also limit auto-fetch to the open product. All tabs share one cache and a minimum five-minute interval between extension requests.
+On **Incoming contracts**, the line below each offer's unit price shows the VWAP and discounted reference price for that realm, product, and quality. Cached quotes appear immediately. With auto-fetch enabled, the page queues missing quotes for pending offers, including products and qualities you do not have in stock. The page uses your saved date and discount settings. Click the percentage to edit the product's discounts.
 
-The local cache keeps the latest two completed UTC days per realm, product, and quality. Date and discount changes use the saved candles. At midnight UTC, yesterday's quote moves to the day before and older candles expire. Open warehouse pages check for the new daily candle. If a candle is missing, the extension checks again after about 30 minutes. Reopening a warehouse page uses its local cache and checks for missing data.
+Opening the in-game daily chart can fill the quote cache. Open the warehouse in each realm after updating so the extension can remember its stocked products and qualities. You can also limit auto-fetch to the open product. Background and in-page requests share one queue with a minimum five-minute interval.
+
+The local cache keeps the latest two completed UTC days per realm, product, and quality. Date and discount changes use the saved candles. At midnight UTC, older candles expire and whole-warehouse auto-fetch checks for missing quotes using each realm's last known inventory. This runs with game tabs closed while Chrome is running and the game session is valid. Chrome catches up on wake or restart, and the warehouse reuses completed quotes. If a candle is missing, the extension checks again after about 30 minutes. If your session expires, sign in and reopen the warehouse. Once the extension sees fresh inventory, it resumes fetching as soon as the shared queue allows.
 
 ## Development
 

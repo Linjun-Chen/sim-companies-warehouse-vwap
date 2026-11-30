@@ -11,9 +11,11 @@ export let language;
 export let text;
 
 export function patchSettings(changes) {
+  if (!Object.keys(changes).length) return;
   return navigator.locks.request('warehouse-vwap:quote-settings', async () => {
     const { quoteSettings } = await chrome.storage.local.get('quoteSettings');
     const settings = { ...quoteSettings, ...changes };
+    if (changes.display) settings.display = { ...quoteSettings?.display, ...changes.display };
     if (changes.quoteDays) delete settings.days;
     await chrome.storage.local.set({ quoteSettings: settings });
   });
@@ -109,10 +111,12 @@ async function loadDefaults() {
 
 await loadDefaults();
 quoteDays.addEventListener('input', renderDates);
-onSave(form, ({ discount, quoteDays }) => patchSettings({
-  discount: discount.valueAsNumber,
-  quoteDays: quoteDays.value,
-}));
+onSave(form, () => {
+  const changes = {};
+  if (discount.value !== discount.defaultValue) changes.discount = discount.valueAsNumber;
+  if (quoteDays.value !== savedQuoteDays) changes.quoteDays = quoteDays.value;
+  return patchSettings(changes);
+});
 
 languageControl?.addEventListener('change', async () => {
   const notice = document.querySelector('#language-notice');

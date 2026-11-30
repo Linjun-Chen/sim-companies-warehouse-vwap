@@ -2,25 +2,43 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { REQUEST_INTERVAL_MS, tradingDay } from '../src/market.js';
+import { createQuoteService, REQUEST_INTERVAL_MS, tradingDay } from '../src/market.js';
 
 const extensionId = 'test-warehouse-extension';
 const qualities = Array.from({ length: 13 }, (_, quality) => quality);
+const sandIcon = 'resource/resources/sand.7473e8c617b0';
+const incomingRoute = '/zh-CN/headquarters/warehouse/incoming-contracts/';
 const controls = await readFile(new URL('../src/warehouse.js', import.meta.url), 'utf8');
 const settingsScript = await readFile(new URL('../src/preferences.js', import.meta.url), 'utf8');
 const datesScript = await readFile(new URL('../src/dates.js', import.meta.url), 'utf8');
+const marketRequestScript = await readFile(new URL('../src/market-request.js', import.meta.url), 'utf8');
 const i18nScript = await readFile(new URL('../src/i18n.js', import.meta.url), 'utf8');
+const productIconsScript = await readFile(new URL('../src/product-icons.js', import.meta.url), 'utf8');
 const locales = Object.fromEntries(await Promise.all(['en', 'zh_CN'].map(async directory => {
   const path = `/_locales/${directory}/messages.json`;
   return [path, JSON.parse(await readFile(new URL(`..${path}`, import.meta.url), 'utf8'))];
 })));
 
-function stockRow(quality) {
+function qualityBadge(quality) {
   const star = '<svg data-icon="star"></svg>';
-  const badge = quality > 3 ? `${quality}${star}` : star.repeat(quality);
+  return quality > 3 ? `${quality} ${star}` : star.repeat(quality);
+}
+
+function stockRow(quality) {
   return `<div data-grade="${quality}">
-    <div><span><b>32,000</b></span><span>${badge}</span></div>
+    <div><span><b>32,000</b></span><span>${qualityBadge(quality)}</span></div>
     <div><div><span>6,86 €</span></div></div>
+  </div>`;
+}
+
+function contract(id, icon, quality) {
+  return `<div id="${id}" tabindex="0" aria-label="收货合同">
+    <div>
+      <div><img src="/static/images/${icon}.png" alt=""><span>${qualityBadge(quality)}</span></div>
+      <a href="/zh-CN/company/0/Seller/" aria-hidden="true"><img></a>
+      <div><a href="/zh-CN/company/0/Seller/">Seller</a><br>50,000 @ <b>$1.710</b></div>
+    </div>
+    <div><div class="erbaczv1"><b>$85,500</b></div><div>(20x) <button>ACCEPT</button></div></div>
   </div>`;
 }
 
@@ -95,10 +113,13 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
       id: extensionId,
       getURL: path => `chrome-extension://${extensionId}/${path}`,
       onMessage: { addListener(listener) { workerListener = listener; } },
+      onStartup: { addListener() {} },
+      onInstalled: { addListener() {} },
     },
     alarms: {
       async get() { return scheduledAlarm; },
       async create(name, { when }) { scheduledAlarm = { name, scheduledTime: when }; },
+      async clear() {},
       onAlarm: { addListener(listener) { alarmListener = listener; } },
     },
     tabs: {
@@ -139,11 +160,19 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     requests.push({ time: now, path });
     if (path === '/api/v3/market-chart-token/') return Response.json({ token: 'test:token=' });
 
-    const chart = /^\/api\/v3\/market-chart\/test%3Atoken%3D\/0\/16\/(\d+)\/1d\/$/.exec(path);
+    const chart = /^\/api\/v3\/market-chart\/test%3Atoken%3D\/0\/(16|44)\/(\d+)\/1d\/$/.exec(path);
     assert.ok(chart);
-    const quality = Number(chart[1]);
+    const [, resource, grade] = chart;
+    const quality = Number(grade);
     if (now === midnight) await new Promise(resolve => { finishRequest = resolve; });
     const { timestamp } = tradingDay(now === midnight ? now - 1 : now);
+    if (resource === '44') {
+      assert.ok([7, 8].includes(quality));
+      return Response.json({ interval: '1d', candles: [
+        [timestamp - 86_400, 1.6, 1.7, 1.6, 1.7, 100, 1.65],
+        [timestamp, 1.7, 1.8, 1.6, 1.7, 300, 1.7],
+      ] });
+    }
     return Response.json({
       interval: '1d',
       candles: [
@@ -174,6 +203,8 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   window.eval(settingsScript);
   window.eval(datesScript);
   window.eval(i18nScript);
+  window.eval(productIconsScript);
+  window.eval(marketRequestScript);
   window.eval(controls);
   await settle();
 
@@ -303,4 +334,139 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.match(line(5).textContent, /排队读取日线/);
   assert.doesNotMatch(line(5).textContent, /\$8\.500/);
   assert.equal(requests.length, 16);
+
+  await t.test('uncached incoming offers queue by grade even when the warehouse does not stock it', async () => {
+    const { date, previousDate } = tradingDay(now);
+    const q6 = { daily: {
+      [date]: { status: 'price', vwap: 1.458, volume: 100, source: 'native' },
+      [previousDate]: { status: 'price', vwap: 1.452, volume: 100, source: 'native' },
+    } };
+    await storage.local.set({
+      quoteSettings: { scope: 'detail', quoteDays: 'both' },
+      warehouseStock: { realms: { 0: { realm: 0, products: [{ resource: 44, qualities: [6] }] } } },
+      quoteCache: { ...local.quoteCache, entries: { ...local.quoteCache.entries, '0/44/6': q6 } },
+    });
+    const main = window.document.querySelector('main');
+    const quote = id => main.querySelector(`#${id} .scwv-contract-quote`);
+    main.innerHTML = contract('sand-q6', sandIcon, 6);
+    window.history.pushState({}, '', incomingRoute);
+    window.dispatchEvent(new window.PopStateEvent('popstate'));
+    await settle();
+    assert.match(quote('sand-q6').textContent, /昨日 VWAP \$1\.458/);
+
+    main.insertAdjacentHTML('beforeend', contract('sand-q7', sandIcon, 7) + contract('another-q7', sandIcon, 7));
+    await settle();
+    await advance(80);
+    assert.match(quote('sand-q7').textContent, /排队读取日线.*下次检查/);
+    assert.equal(requests.length, 16);
+
+    const nextRead = requests.at(-1).time + REQUEST_INTERVAL_MS;
+    await advance(nextRead - now);
+    assert.equal(requests.length, 17);
+    assert.deepEqual(requests.at(-1), { time: nextRead, path: '/api/v3/market-chart/test%3Atoken%3D/0/44/7/1d/' });
+    assert.match(quote('sand-q7').textContent, /昨日 VWAP \$1\.700.*折后 \$1\.615.*前天 VWAP \$1\.650/);
+    assert.match(quote('another-q7').textContent, /昨日 VWAP \$1\.700/);
+    assert.equal(local.quoteCache.entries['0/44/7'].daily[date].vwap, 1.7);
+    assert.equal(local.quoteCache.entries['0/44/7'].daily[previousDate].vwap, 1.65);
+    assert.deepEqual(local.warehouseStock.realms[0].products, [{ resource: 44, qualities: [6] }]);
+
+    await advance(REQUEST_INTERVAL_MS);
+    assert.equal(requests.length, 17);
+
+    // Another tab reserved the slot but navigated away before the read.
+    // Releasing it updates only the request limit, with no new quote to observe.
+    const previousLimit = local.nextRequestAt;
+    await storage.local.set({ nextRequestAt: now + REQUEST_INTERVAL_MS + 5000 });
+    main.insertAdjacentHTML('beforeend', contract('sand-q8', sandIcon, 8));
+    await settle();
+    await advance(80);
+    assert.match(quote('sand-q8').textContent, /排队读取日线.*下次检查/);
+    assert.equal(requests.length, 17);
+
+    await storage.local.set({ nextRequestAt: previousLimit });
+    await settle();
+    assert.equal(requests.length, 18);
+    assert.deepEqual(requests.at(-1), { time: now, path: '/api/v3/market-chart/test%3Atoken%3D/0/44/8/1d/' });
+    assert.match(quote('sand-q8').textContent, /昨日 VWAP \$1\.700/);
+  });
+});
+
+test('incoming offers show cached quotes for their own realm, product, and grade', async t => {
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const { date, previousDate } = tradingDay(now);
+  const { window } = new JSDOM(`<!doctype html><main>
+    ${contract('sand-q7', sandIcon, 7)}
+    ${contract('another-q7', sandIcon, 7)}
+    ${contract('sand-q0', sandIcon, 0)}
+    ${contract('silicon-q5', 'resources/silicon', 5)}
+    <div id="summary"><img src="/static/images/${sandIcon}.png"><span>${qualityBadge(7)}</span></div>
+  </main>`, { url: `https://www.simcompanies.com${incomingRoute}`, runScripts: 'outside-only' });
+  t.after(() => window.close());
+  window.Date.now = () => now;
+
+  const price = vwap => ({ status: 'price', vwap, volume: 100, source: 'native' });
+  const entries = {
+    '0/44/7': { daily: { [date]: price(1.8), [previousDate]: price(1.5) } },
+    '0/44/0': { daily: { [date]: price(1.2) } },
+    '1/44/7': { daily: { [date]: price(2.2) } },
+  };
+  const local = {
+    quoteSettings: { autoFetch: false, language: 'zh-CN', quoteDays: 'both' },
+    productRules: { 44: { discount: 5, qualities: { 7: { discount: 10 } } } },
+    quoteCache: { format: 5, date, entries },
+  };
+  const store = { get: async () => structuredClone(local) };
+  const service = createQuoteService({ local: store, session: { get: async () => ({}) }, clock: () => now });
+  const messages = [];
+  let storageChanged;
+  window.chrome = {
+    storage: { local: store, onChanged: { addListener(listener) { storageChanged = listener; } } },
+    i18n: { getUILanguage: () => 'zh-CN' },
+    runtime: {
+      onMessage: { addListener() {} },
+      async sendMessage(message) {
+        if (message.type === 'warehouse-vwap:locale') {
+          return Object.fromEntries(Object.entries(locales['/_locales/zh_CN/messages.json'])
+            .map(([key, entry]) => [key, entry.message]));
+        }
+        messages.push(structuredClone(message));
+        return service.getQuotes(message);
+      },
+    },
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const redraw = () => new Promise(resolve => setTimeout(resolve, 120));
+  const quote = id => window.document.querySelector(`#${id} .scwv-contract-quote`);
+  for (const script of [settingsScript, datesScript, i18nScript, productIconsScript, marketRequestScript, controls]) {
+    window.eval(script);
+  }
+  await settle();
+
+  assert.deepEqual(messages[0].products, [{ resource: 16, qualities: [5] }, { resource: 44, qualities: [0, 7] }]);
+  assert.match(quote('sand-q7').textContent, /昨日 VWAP \$1\.800.*折后 \$1\.620 10%/);
+  assert.match(quote('sand-q7').textContent, /前天 VWAP \$1\.500.*折后 \$1\.350/);
+  assert.match(quote('another-q7').textContent, /昨日 VWAP \$1\.800/);
+  assert.match(quote('sand-q0').textContent, /昨日 VWAP \$1\.200.*折后 \$1\.140 5%/);
+  assert.match(quote('silicon-q5').textContent, /暂无日线缓存/);
+  assert.equal(window.document.querySelector('#summary .scwv-quote'), null);
+  assert.equal(quote('sand-q7').previousElementSibling.textContent, '$1.710');
+  assert.equal(window.document.querySelector('#sand-q7 > div:nth-child(2) button').textContent, 'ACCEPT');
+
+  const oldValue = structuredClone(local.quoteCache);
+  entries['0/16/5'] = { daily: { [date]: price(8.5) } };
+  storageChanged({ quoteCache: { oldValue, newValue: local.quoteCache } }, 'local');
+  await settle();
+  assert.match(quote('silicon-q5').textContent, /昨日 VWAP \$8\.500/);
+
+  for (const link of window.document.querySelectorAll('a')) link.href = '/zh-CN/company/1/Seller/';
+  await redraw();
+  assert.match(quote('sand-q7').textContent, /昨日 VWAP \$2\.200.*折后 \$1\.980/);
+  assert.doesNotMatch(quote('sand-q7').textContent, /\$1\.500|\$1\.800/);
+
+  window.document.querySelector('#sand-q7 img').src = '/static/images/resources/unknown.png';
+  await redraw();
+  assert.equal(quote('sand-q7'), null);
+  assert.match(quote('another-q7').textContent, /昨日 VWAP \$2\.200/);
+  assert.ok(messages.every(message => message.type === 'warehouse-vwap:quotes' &&
+    message.pathname === incomingRoute && message.peek && message.autoFetch === false));
 });

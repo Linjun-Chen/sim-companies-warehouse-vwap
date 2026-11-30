@@ -156,35 +156,39 @@ onSave(ruleForm, async () => {
 });
 
 const appearance = find('#appearance');
-const { autoFetch, scope, date, prices, chartLink, precision, layout, theme, overview, localizedNumbers } =
-  appearance.elements;
-autoFetch.checked = preferences.autoFetch;
-scope.value = preferences.scope;
-date.checked = preferences.display.date;
-prices.value = preferences.display.vwap
-  ? (preferences.display.discounted ? 'both' : 'vwap')
-  : 'discounted';
-chartLink.checked = preferences.display.chartLink;
-overview.checked = preferences.display.overview;
-localizedNumbers.checked = preferences.display.localizedNumbers;
-precision.value = preferences.display.precision;
-layout.value = preferences.display.layout;
-theme.value = preferences.theme;
-onSave(appearance, () => patchSettings({
-  autoFetch: autoFetch.checked,
-  scope: scope.value,
-  theme: theme.value,
-  display: {
-    vwap: prices.value !== 'discounted',
-    discounted: prices.value !== 'vwap',
-    date: date.checked,
-    chartLink: chartLink.checked,
-    overview: overview.checked,
-    localizedNumbers: localizedNumbers.checked,
-    precision: precision.value === 'auto' ? 'auto' : Number(precision.value),
-    layout: layout.value,
-  },
-}));
+let savedAppearance = {};
+function showAppearance() {
+  const { autoFetch, scope, theme, display: { vwap, discounted, precision, ...display } } = preferences;
+  const prices = vwap ? (discounted ? 'both' : 'vwap') : 'discounted';
+  const values = { autoFetch, scope, theme, ...display, prices, precision: String(precision) };
+  for (const [key, value] of Object.entries(values)) {
+    const control = appearance.elements.namedItem(key);
+    const property = control.type === 'checkbox' ? 'checked' : 'value';
+    if (!(key in savedAppearance) || control[property] === savedAppearance[key]) control[property] = value;
+  }
+  savedAppearance = values;
+}
+
+showAppearance();
+onSave(appearance, controls => {
+  const changes = {};
+  const display = {};
+  for (const [key, saved] of Object.entries(savedAppearance)) {
+    const control = controls.namedItem(key);
+    const value = control.type === 'checkbox' ? control.checked : control.value;
+    if (value === saved) continue;
+    if (key === 'prices') {
+      display.vwap = value !== 'discounted';
+      display.discounted = value !== 'vwap';
+    } else if (key in preferences.display) {
+      display[key] = key === 'precision' && value !== 'auto' ? Number(value) : value;
+    } else {
+      changes[key] = value;
+    }
+  }
+  if (Object.keys(display).length) changes.display = display;
+  return patchSettings(changes);
+});
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
@@ -192,6 +196,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (!updated.length) return;
   for (const key of updated) stored[key] = changes[key].newValue;
   preferences = readPreferences(stored);
+  if (changes.quoteSettings) showAppearance();
   if (changes.productRules || changes.knownProducts) updateProducts();
   if (productId) {
     if (changes.productRules && !hasDraft()) showRules();

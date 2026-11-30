@@ -1,11 +1,15 @@
 (() => {
   const routePattern = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?headquarters\/warehouse(?:\/([^/]+))?\/?$/i;
   const resourcePattern = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?encyclopedia\/(\d+)\/resource\/(\d+)\/?$/i;
+  const companyPattern = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?company\/([012])\/[^/]+\/?$/i;
+  const resourceImagePattern = /\/images\/(?:resources|resource\/[^/]+)\/([\w-]+)(?:\.[a-f0-9]+)?\.png$/i;
   const chartRoute = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?market\/resource\/(\d+)\/chart\/?$/i;
   const { settingsKeys, readPreferences, priceRule } = globalThis.scwvPreferences;
   const { tradingDay, selectedDates } = globalThis.scwvDates;
   const { uiLanguage, direction, translator } = globalThis.scwvI18n;
+  const { readMarket } = globalThis.scwvMarketRequest;
   const productNames = globalThis.scwvProductNames;
+  const productIcons = globalThis.scwvProductIcons;
   const browserLanguage = chrome.i18n.getUILanguage();
   const quoteClass = 'scwv-quote';
   const catalogReads = new Map();
@@ -80,17 +84,51 @@
     return null;
   }
 
+  function readIncoming() {
+    const rows = [];
+    const gradesByProduct = new Map();
+    let realm;
+    // The game's contract total identifies the card independently of its language.
+    for (const total of document.querySelectorAll('div[tabindex="0"][aria-label] > div > .erbaczv1')) {
+      const info = total.parentElement.parentElement.firstElementChild;
+      const icon = info.firstElementChild;
+      const line = info.lastElementChild;
+      const seller = line?.querySelector(':scope > a[href]');
+      const company = seller?.origin === location.origin && companyPattern.exec(seller.pathname);
+      if (!company || !line.querySelector(':scope > b')) continue;
+
+      const image = resourceImagePattern.exec(icon?.querySelector(':scope > img')?.src ?? '');
+      const resource = productIcons.get(image?.[1].toLowerCase());
+      const quality = getQuality(icon?.querySelector(':scope > span'));
+      if (resource === undefined || quality === null) continue;
+
+      // Both parties to a contract are in the same realm.
+      const sellerRealm = Number(company[1]);
+      realm ??= sellerRealm;
+      if (realm !== sellerRealm) continue;
+      rows.push({ resource, quality, line });
+      if (!gradesByProduct.has(resource)) gradesByProduct.set(resource, new Set());
+      gradesByProduct.get(resource).add(quality);
+    }
+    if (!rows.length) return null;
+    const products = [...gradesByProduct].sort(([a], [b]) => a - b)
+      .map(([resource, grades]) => ({ resource, qualities: [...grades].sort((a, b) => a - b) }));
+    return { realm, rows, products };
+  }
+
   function readContext() {
     const path = location.pathname;
     const route = routePattern.exec(path);
     if (!route) return null;
 
+    const isIncoming = route[1]?.toLowerCase() === 'incoming-contracts';
+    const incoming = isIncoming ? readIncoming() : null;
     const isOverview = !route[1];
-    const detail = isOverview ? null : readDetail();
-    if (!isOverview && !detail) return null;
-    const realm = detail?.realm ?? inventory?.realm;
+    const detail = isOverview || isIncoming ? null : readDetail();
+    if (!isOverview && !detail && !incoming) return null;
+    const realm = incoming?.realm ?? detail?.realm ?? inventory?.realm;
     const stocked = inventory?.realm === realm ? inventory?.products : undefined;
-    const products = preferences.scope === 'stock' || isOverview ? [...(stocked ?? [])] : [];
+    const products = incoming?.products ?? (preferences.scope === 'stock' || isOverview ? [...(stocked ?? [])] : []);
     if (detail) {
       const index = products.findIndex(product => product.resource === detail.resource);
       if (index >= 0) products.splice(index, 1);
@@ -100,47 +138,13 @@
     if (!products.length) return null;
     const autoFetch = preferences.autoFetch && (preferences.scope === 'stock' || !isOverview);
     const id = JSON.stringify([path, realm, products.map(({ resource, qualities }) => [resource, qualities])]);
-    return { id, realm, detail, isOverview, products, autoFetch };
+    return { id, realm, detail, isOverview, incoming, products, autoFetch };
   }
 
   function show(node, children, key) {
     if (node.dataset.rendered === key) return;
     node.replaceChildren(...children);
     node.dataset.rendered = key;
-  }
-
-  async function readMarket(operation, inventory) {
-    const tokenRequest = operation.stage === 'token';
-    const path = tokenRequest
-      ? '/api/v3/market-chart-token/'
-      : `/api/v3/market-chart/${encodeURIComponent(operation.token)}/${inventory.realm}/${inventory.resource}/${operation.quality}/1d/`;
-    let response;
-    try {
-      response = await fetch(path, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-        redirect: 'manual',
-        cache: 'no-cache',
-        signal: AbortSignal.timeout(12_000),
-      });
-    } catch (error) {
-      return { status: 0, issue: error?.name === 'TimeoutError' ? 'timeout' : 'network' };
-    }
-    const status = response.status;
-    if (response.type === 'opaqueredirect' || (status >= 300 && status < 400)) {
-      return { status, issue: 'redirect' };
-    }
-    if (!response.ok) return { status, retryAfter: response.headers.get('Retry-After') };
-    try {
-      const data = await response.json();
-      return {
-        status,
-        data: tokenRequest ? { token: data?.token } : { interval: data?.interval, candles: data?.candles },
-      };
-    } catch (error) {
-      return { status, issue: error?.name === 'TimeoutError' ? 'timeout' : 'json' };
-    }
   }
 
   function textPart(label, value) {
@@ -374,7 +378,7 @@
     const quotes = new Map(snapshot?.quotes
       .filter(quote => snapshot.date === day.date || hasCandle(quote))
       .map(quote => [`${quote.resource}/${quote.quality}/${quote.date}`, quote]));
-    const rows = context.detail?.rows ?? overviewRows(context, day, quotes);
+    const rows = context.incoming?.rows ?? context.detail?.rows ?? overviewRows(context, day, quotes);
 
     for (const { resource, quality, line } of rows) {
       const { quoteDays, discount } = priceRule(preferences, resource, quality);
@@ -387,6 +391,7 @@
       if (!pill) {
         pill = document.createElement('span');
         pill.className = quoteClass;
+        if (context.incoming) pill.classList.add('scwv-contract-quote');
         line.append(pill);
       }
       pill.lang = language;
@@ -515,6 +520,12 @@
   function scan(refreshNow = false) {
     if (discountEditor?.open && discountEditor.dataset.path !== location.pathname) discountEditor.close();
     const context = readContext();
+    if (current?.incoming) {
+      const lines = new Set(context?.incoming?.rows.map(({ line }) => line));
+      for (const { line } of current.incoming.rows) {
+        if (!lines.has(line)) line.querySelector(`:scope > .${quoteClass}`)?.remove();
+      }
+    }
     if (!context) {
       if (current) {
         current = null;
@@ -536,6 +547,7 @@
       refreshNow = true;
     } else {
       current.detail = context.detail;
+      current.incoming = context.incoming;
       current.products = context.products;
       current.autoFetch = context.autoFetch;
     }
@@ -547,8 +559,13 @@
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin) return;
     if (event.data?.type === 'scwv:native-inventory') {
-      const { realm, products } = event.data;
+      const { realm, products, companyId, playerId, observedAt } = event.data;
       inventory = [0, 1, 2].includes(realm) && Array.isArray(products) ? { realm, products } : undefined;
+      if (inventory) {
+        void chrome.runtime.sendMessage({
+          type: 'warehouse-vwap:inventory', ...inventory, companyId, playerId, observedAt,
+        }).catch(() => {});
+      }
       void ready.then(() => { if (document.body) scan(); });
       return;
     }
@@ -604,7 +621,10 @@
       const { oldValue, newValue } = changes.quoteCache;
       return JSON.stringify(oldValue?.entries?.[key]) !== JSON.stringify(newValue?.entries?.[key]);
     }));
-    if (cacheChanged || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope) {
+    const now = Date.now();
+    const slot = changes.nextRequestAt;
+    const slotReleased = current.autoFetch && slot?.oldValue > now && (slot.newValue ?? 0) <= now;
+    if (cacheChanged || slotReleased || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope) {
       scan(true);
     } else if (settingsChanged.length) {
       void updateLocale();
@@ -630,7 +650,7 @@
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['href'],
+      attributeFilter: ['href', 'src'],
     });
     scan();
   }

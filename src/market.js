@@ -102,21 +102,21 @@ export function createQuoteService({ local, session, clock = Date.now }) {
   let pending = Promise.resolve();
 
   async function reserveRequest(request, operation, previousLimit) {
-    // Persist the reservation before handing off to the tab. The tab checks the
-    // dispatch deadline before fetching, including when it wakes from suspension.
+    // Persist the shared reservation before dispatch, even if the worker stops.
     const dispatchBy = clock() + DISPATCH_WINDOW_MS;
     await local.set({ nextRequestAt: dispatchBy + REQUEST_INTERVAL_MS });
+    const startedAt = clock();
     const result = await request(operation, dispatchBy);
     const finishedAt = clock();
     const nextRequestAt = result.skipped
       ? previousLimit
       : Math.max(finishedAt + REQUEST_INTERVAL_MS, retryAfter(result.retryAfter, finishedAt));
     await local.set({ nextRequestAt });
-    return { ...result, nextRequestAt };
+    return { ...result, nextRequestAt, startedAt };
   }
 
   async function load(context) {
-    const { realm, request, autoFetch = Boolean(request), products = [context] } = context;
+    const { realm, request, autoFetch = Boolean(request), products = [context], latestOnly = false } = context;
     const targets = products.flatMap(({ resource, qualities }) => qualities.map(quality => ({ resource, quality })));
     const now = clock();
     const day = tradingDay(now);
@@ -136,14 +136,15 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     const cache = readCache(storage.quoteCache, day);
     const key = ({ resource, quality }) => `${realm}/${resource}/${quality}`;
     const entryFor = target => cache.entries[key(target)] ?? { daily: {} };
-    const hasGap = daily => dates.some(date => !daily[date]);
+    const hasGap = daily => !daily[day.date] || (!latestOnly && !daily[day.previousDate]);
     let nextRequestAt = storage.nextRequestAt ?? 0;
     let { chartToken, tokenError } = sessionData;
     let tokenRetryAt = tokenError?.retryAt ?? 0;
-    const target = targets.find(pair => {
+    const ready = targets.filter(pair => {
       const { daily, failure } = entryFor(pair);
       return hasGap(daily) && (!failure || failure.retryAt <= now);
     });
+    const target = ready.find(pair => !entryFor(pair).daily[day.date]) ?? ready[0];
 
     if (request && target && now >= Math.max(nextRequestAt, tokenRetryAt)) {
       const stage = chartToken ? 'chart' : 'token';
@@ -152,8 +153,9 @@ export function createQuoteService({ local, session, clock = Date.now }) {
         (operation, deadline) => request(operation, deadline, target.resource), operation, nextRequestAt,
       );
       nextRequestAt = result.nextRequestAt;
+      const keepResult = !result.skipped && !result.needsWarehouse;
 
-      if (!result.skipped && stage === 'token') {
+      if (keepResult && stage === 'token') {
         const token = result.data?.token;
         if (result.status === 200 && validToken(token)) {
           chartToken = token;
@@ -166,12 +168,13 @@ export function createQuoteService({ local, session, clock = Date.now }) {
           tokenError = {
             ...quoteError(stage, result, result.issue ?? (result.status === 200 ? 'schema' : undefined)),
             retryAt: tokenRetryAt,
+            startedAt: result.startedAt,
           };
           await session.set({ tokenError });
         }
       }
 
-      if (!result.skipped && stage === 'chart') {
+      if (keepResult && stage === 'chart') {
         const existing = entryFor(target);
         const series = result.status === 200 && !result.issue ? decodeDailySeries(result.data, day.timestamp) : null;
         const { daily } = existing;
@@ -194,6 +197,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
           failure = {
             ...quoteError(stage, result, result.issue ?? (result.status === 200 ? 'schema' : undefined)),
             retryAt: Math.max(nextRequestAt, now + ERROR_RETRY_MS),
+            startedAt: result.startedAt,
           };
         }
         cache.entries[key(target)] = { daily, failure };
@@ -238,7 +242,23 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     return true;
   }
 
-  // Rate reservations and cache writes share one queue across open tabs.
+  async function resumeAfterSignIn(observedAt) {
+    const [{ tokenError }, { quoteCache }] = await Promise.all([
+      session.get(['tokenError']), local.get(['quoteCache']),
+    ]);
+    const recovered = failure => failure?.status === 'sign-in' &&
+      observedAt > (failure.startedAt ?? failure.retryAt - ERROR_RETRY_MS);
+    const tokenRecovered = recovered(tokenError);
+    const chartEntries = Object.values(quoteCache?.entries ?? {}).filter(entry => recovered(entry.failure));
+    if (tokenRecovered) await session.remove('tokenError');
+    if (chartEntries.length) {
+      for (const entry of chartEntries) delete entry.failure;
+      await local.set({ quoteCache });
+    }
+    return tokenRecovered || chartEntries.length > 0;
+  }
+
+  // Tabs and scheduled refreshes share the cache and request reservations.
   function serialize(next) {
     const response = pending.then(next);
     pending = response.catch(() => {});
@@ -247,6 +267,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
 
   return {
     getQuotes: context => context.request ? serialize(() => load(context)) : load(context),
+    resumeAfterSignIn: observedAt => serialize(() => resumeAfterSignIn(observedAt)),
     pruneCache: () => serialize(async () => {
       const { quoteCache } = await local.get(['quoteCache']);
       if (!quoteCache) return;

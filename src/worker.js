@@ -1,22 +1,105 @@
-import { createQuoteService, GAME_ORIGIN, tradingDay } from './market.js';
+import { createQuoteService, GAME_ORIGIN, REQUEST_INTERVAL_MS, tradingDay } from './market.js';
 import './i18n.js';
 import './preferences.js';
+import './market-request.js';
 
 const { loadCatalog, languages } = globalThis.scwvI18n;
-const { patchProductRules, validDiscount } = globalThis.scwvPreferences;
-const { getQuotes, rememberNative } = createQuoteService({
-  local: chrome.storage.local,
-  session: chrome.storage.session,
-});
+const { patchProductRules, readPreferences, validDiscount } = globalThis.scwvPreferences;
+const { readMarket } = globalThis.scwvMarketRequest;
+const { local, session } = chrome.storage;
+const { getQuotes, rememberNative, pruneCache, resumeAfterSignIn } = createQuoteService({ local, session });
 const warehouseRoute = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?headquarters\/warehouse(?:\/[^/]+)?\/?$/i;
 const chartRoute = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?market\/resource\/(\d+)\/chart\/?$/i;
 const validQuality = quality => Number.isInteger(quality) && quality >= 0 && quality <= 12;
 const validResource = resource => Number.isSafeInteger(resource) && resource > 0;
+const validProducts = products => Array.isArray(products) && products.every(product =>
+  validResource(product?.resource) && Array.isArray(product.qualities) &&
+  product.qualities.length > 0 && product.qualities.length <= 13 && product.qualities.every(validQuality));
 const midnightAlarm = 'warehouse-vwap:utc-midnight';
+const workAlarm = 'warehouse-vwap:next-request';
 let catalogUpdate = Promise.resolve();
+let backgroundUpdate = Promise.resolve();
 
-function scheduleMidnight() {
-  return chrome.alarms.create(midnightAlarm, { when: tradingDay(Date.now()).nextDay });
+async function scheduleMidnight() {
+  const when = tradingDay().nextDay;
+  if ((await chrome.alarms.get(midnightAlarm))?.scheduledTime !== when) {
+    await chrome.alarms.create(midnightAlarm, { when });
+  }
+}
+
+async function rememberInventory({ realm, companyId, playerId, products, observedAt }) {
+  const { warehouseStock = { realms: {} } } = await local.get('warehouseStock');
+  const owner = validResource(playerId) ? playerId : warehouseStock.playerId;
+  const otherAccount = warehouseStock.playerId !== undefined && owner !== warehouseStock.playerId;
+  if (otherAccount && observedAt < warehouseStock.observedAt) return;
+  const realms = otherAccount ? {} : warehouseStock.realms;
+  if (observedAt < realms[realm]?.observedAt) return;
+  realms[realm] = { realm, companyId, products, observedAt };
+  await local.set({ warehouseStock: {
+    playerId: owner, realms, observedAt: Math.max(observedAt, warehouseStock.observedAt ?? 0),
+  } });
+  const { backgroundPause } = await session.get('backgroundPause');
+  if (otherAccount || (backgroundPause?.signIn && observedAt > backgroundPause.startedAt)) {
+    await session.remove('backgroundPause');
+  }
+  if (await resumeAfterSignIn(observedAt)) void refreshOpenWarehouses();
+}
+
+async function requestInBackground(realm, resource, operation, deadline) {
+  // Leave a wake-up scheduled in case Chrome stops the worker during the request.
+  await chrome.alarms.create(workAlarm, { when: deadline + REQUEST_INTERVAL_MS });
+  const startedAt = Date.now();
+  if (startedAt >= deadline) return { skipped: true };
+  const result = await readMarket(operation, { realm, resource }, GAME_ORIGIN);
+  const signIn = result.status === 401 || result.issue === 'redirect';
+  if (signIn || result.status === 403) {
+    // A fresh authenticated inventory read can resume a sign-in pause.
+    await session.set({ backgroundPause: { date: tradingDay().date, startedAt, signIn } });
+    return { ...result, needsWarehouse: true };
+  }
+  if (operation.stage === 'chart') await session.set({ lastBackgroundRealm: realm });
+  return result;
+}
+
+async function refreshStockQuotes() {
+  const [{ warehouseStock, quoteSettings }, { backgroundPause, lastBackgroundRealm }] = await Promise.all([
+    local.get(['warehouseStock', 'quoteSettings']), session.get(['backgroundPause', 'lastBackgroundRealm']),
+  ]);
+  const { autoFetch, scope } = readPreferences({ quoteSettings });
+  const day = tradingDay();
+  if (!autoFetch || scope !== 'stock' || backgroundPause?.date === day.date) {
+    await chrome.alarms.clear(workAlarm);
+    return;
+  }
+  const warehouses = Object.values(warehouseStock?.realms ?? {})
+    .filter(({ realm, products }) => realm !== 2 && products.length)
+    .map(({ realm, products }) => ({ realm, products, autoFetch: true, latestOnly: true }));
+  if (warehouses[0]?.realm === lastBackgroundRealm && warehouses.length > 1) warehouses.reverse();
+  const snapshots = () => Promise.all(warehouses.map(getQuotes));
+  let quotes = await snapshots();
+  const next = warehouses[quotes.findIndex(quote => quote.refreshAt <= Date.now())];
+  if (next) {
+    await getQuotes({
+      ...next,
+      request: (operation, deadline, resource) => requestInBackground(next.realm, resource, operation, deadline),
+    });
+    quotes = await snapshots();
+  }
+  const paused = (await session.get('backgroundPause')).backgroundPause?.date === day.date;
+  const when = Math.min(...quotes.map(quote => quote.refreshAt));
+  if (!paused && when < day.nextDay) {
+    await chrome.alarms.create(workAlarm, { when: Math.max(when, Date.now() + 1000) });
+  } else {
+    await chrome.alarms.clear(workAlarm);
+  }
+}
+
+function refreshBackground(inventory) {
+  backgroundUpdate = backgroundUpdate.then(async () => {
+    if (inventory) await rememberInventory(inventory);
+    await refreshStockQuotes();
+  }).catch(() => {});
+  return backgroundUpdate;
 }
 
 async function refreshOpenWarehouses() {
@@ -25,14 +108,37 @@ async function refreshOpenWarehouses() {
     .map(tab => chrome.tabs.sendMessage(tab.id, { type: 'warehouse-vwap:refresh' }, { frameId: 0 })));
 }
 
+async function checkDailyRefresh() {
+  await scheduleMidnight();
+  await pruneCache();
+  await refreshBackground();
+}
+
 chrome.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name !== midnightAlarm) return;
-  void scheduleMidnight();
-  void refreshOpenWarehouses();
+  if (alarm.name === workAlarm) return refreshBackground();
+  if (alarm.name === midnightAlarm) {
+    void refreshOpenWarehouses();
+    return checkDailyRefresh();
+  }
 });
-void chrome.alarms.get(midnightAlarm).then(alarm => {
-  if (!alarm) return scheduleMidnight();
+chrome.runtime.onStartup.addListener(checkDailyRefresh);
+chrome.runtime.onInstalled.addListener(checkDailyRefresh);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  const now = Date.now();
+  const slot = changes.nextRequestAt;
+  if (slot?.oldValue > now && (slot.newValue ?? 0) <= now) {
+    void refreshBackground();
+    return;
+  }
+  if (!changes.quoteSettings) return;
+  const { oldValue, newValue } = changes.quoteSettings;
+  const before = readPreferences({ quoteSettings: oldValue });
+  const after = readPreferences({ quoteSettings: newValue });
+  if (before.autoFetch !== after.autoFetch || before.scope !== after.scope) void refreshBackground();
 });
+void scheduleMidnight();
+void pruneCache();
 
 function rememberProduct(resource, name) {
   if (typeof name !== 'string' || !name.trim() || name.length > 128) return;
@@ -98,13 +204,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     rememberNative({ realm, resource, quality, data, startedAt }).then(reply, () => reply(false));
     return true;
   }
+  if (message?.type === 'warehouse-vwap:inventory' && [0, 1, 2].includes(realm) &&
+      validResource(message.companyId) && validProducts(products) && Number.isFinite(message.observedAt)) {
+    void refreshBackground(message);
+    return;
+  }
 
   if (message?.type !== 'warehouse-vwap:quotes' || !warehouseRoute.test(pathname) ||
       ![0, 1, 2].includes(realm) ||
-      !Array.isArray(products) || products.length === 0 ||
-      !products.every(product => validResource(product?.resource) &&
-        Array.isArray(product.qualities) && product.qualities.length > 0 &&
-        product.qualities.length <= 13 && product.qualities.every(validQuality))) return;
+      !validProducts(products) || products.length === 0) return;
 
   const automatic = autoFetch !== false;
   const quotes = getQuotes({

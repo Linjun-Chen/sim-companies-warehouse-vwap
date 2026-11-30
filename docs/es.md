@@ -16,4 +16,6 @@ Para actualizar, reemplaza los archivos en la carpeta que cargaste originalmente
 
 En la ficha de un producto, pulsa el porcentaje junto al precio con descuento para editar el descuento del producto y los de Q0 a Q12. Al dejar un campo vacío se aplica el ajuste del nivel superior. Introduce 0 para aplicar el precio sin descuento. Los precios se recalculan al guardar.
 
+En la ventana de la extensión puedes elegir ayer, anteayer o ambos días por separado. Se guardan localmente los precios de los dos últimos días completos en UTC por servidor, producto y calidad. Los contratos entrantes muestran precios de referencia para las ofertas pendientes. Con la consulta automática activada, también se buscan los precios que faltan de productos y calidades que no tienes en el almacén.
+
 De forma predeterminada, la extensión usa el idioma de Chrome. Para cambiarlo, abre la extensión desde la barra de herramientas y selecciona **Todos los ajustes → Idioma**.

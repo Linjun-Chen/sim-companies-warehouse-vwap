@@ -20,9 +20,13 @@
         if (realmChange) return { kind: realmChange[1], href, sequence: ++sequence };
       }
       if (verb !== 'GET') return;
-      if (pathname === '/api/v3/companies/auth-data/') return { kind: 'sync', href, sequence: ++sequence };
+      if (pathname === '/api/v3/companies/auth-data/') return { kind: 'auth', href, sequence: ++sequence };
       const stockRequest = stockEndpoint.exec(pathname);
-      if (stockRequest) return { kind: 'inventory', href, companyId: Number(stockRequest[1]), sequence: ++sequence };
+      if (stockRequest) {
+        return {
+          kind: 'inventory', href, companyId: Number(stockRequest[1]), sequence: ++sequence, startedAt: Date.now(),
+        };
+      }
       const product = chartRoute.exec(location.pathname)?.[1];
       const match = product && dailyEndpoint.exec(pathname);
       if (!match || match[2] !== product || Number(match[3]) > 12) return;
@@ -36,10 +40,14 @@
   }
 
   function publishInventory() {
+    const snapshot = stock.get(company?.companyId);
     window.postMessage({
       type: 'scwv:native-inventory',
       realm: company?.realmId,
-      products: stock.get(company?.companyId)?.products,
+      companyId: company?.companyId,
+      playerId: company?.playerId,
+      products: snapshot?.products,
+      observedAt: snapshot?.startedAt,
     }, location.origin);
   }
 
@@ -56,7 +64,7 @@
     const products = [...owned].map(([resource, qualities]) => ({
       resource, qualities: [...qualities].sort((a, b) => a - b),
     }));
-    stock.set(request.companyId, { sequence: request.sequence, products });
+    stock.set(request.companyId, { sequence: request.sequence, startedAt: request.startedAt, products });
     if (request.companyId === company?.companyId) publishInventory();
   }
 
@@ -75,7 +83,11 @@
       const active = data?.authCompany;
       const previous = company;
       company = Number.isSafeInteger(active?.companyId) && [0, 1, 2].includes(active.realmId)
-        ? { companyId: active.companyId, realmId: active.realmId }
+        ? {
+          companyId: active.companyId,
+          realmId: active.realmId,
+          playerId: data?.authUser?.playerId ?? (request.kind !== 'auth' ? previous?.playerId : undefined),
+        }
         : undefined;
       if (previous?.companyId !== company?.companyId || previous?.realmId !== company?.realmId) {
         stock.delete(previous?.companyId);

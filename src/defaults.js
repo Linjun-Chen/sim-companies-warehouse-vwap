@@ -2,8 +2,8 @@ import './preferences.js';
 import './dates.js';
 import './i18n.js';
 
-export const { MAX_DAYS, settingsKeys, readPreferences } = globalThis.scwvPreferences;
-const { tradingDay, dateRange } = globalThis.scwvDates;
+export const { settingsKeys, readPreferences, readQuoteDays } = globalThis.scwvPreferences;
+const { tradingDay, selectedDates } = globalThis.scwvDates;
 const { languages, uiLanguage, direction, loadCatalog, translator } = globalThis.scwvI18n;
 const browserLanguage = chrome.i18n.getUILanguage();
 
@@ -11,9 +11,13 @@ export let language;
 export let text;
 
 export function patchSettings(changes) {
+  if (!Object.keys(changes).length) return;
   return navigator.locks.request('warehouse-vwap:quote-settings', async () => {
     const { quoteSettings } = await chrome.storage.local.get('quoteSettings');
-    await chrome.storage.local.set({ quoteSettings: { ...quoteSettings, ...changes } });
+    const settings = { ...quoteSettings, ...changes };
+    if (changes.display) settings.display = { ...quoteSettings?.display, ...changes.display };
+    if (changes.quoteDays) delete settings.days;
+    await chrome.storage.local.set({ quoteSettings: settings });
   });
 }
 
@@ -59,13 +63,13 @@ async function localize(preference) {
 }
 
 const form = document.querySelector('#defaults');
-const { discount, days } = form.elements;
-const preview = document.querySelector('#period-preview');
+const { discount, quoteDays } = form.elements;
+const preview = document.querySelector('#date-preview');
 const languageControl = document.querySelector('#language');
 const defaultsKeys = ['discount', 'quoteSettings'];
 const stored = await chrome.storage.local.get(defaultsKeys);
-let periodTimer;
-days.max = MAX_DAYS;
+let dateTimer;
+let savedQuoteDays = quoteDays.value;
 if (languageControl) {
   for (const [tag, name] of Object.entries(languages)) {
     const option = new Option(name, tag);
@@ -75,41 +79,44 @@ if (languageControl) {
   }
 }
 
-function renderPeriod() {
+function renderDates() {
   if (!text) return;
-  const { date, nextDay } = tradingDay();
-  const count = days.valueAsNumber;
-  if (days.validity.valid) {
-    const label = count === 1 ? 'periodOne' : count === 2 ? 'periodTwo' : 'periodMany';
-    preview.textContent = text(label, dateRange(date, count), count);
-  } else {
-    preview.textContent = '';
-  }
-  clearTimeout(periodTimer);
-  periodTimer = setTimeout(renderPeriod, Math.max(1, nextDay - Date.now()));
+  const day = tradingDay();
+  preview.replaceChildren(...selectedDates(day, quoteDays.value).map(({ date, label }) => {
+    const line = document.createElement('span');
+    const value = document.createElement('bdi');
+    value.dir = 'ltr';
+    value.textContent = `${date} UTC`;
+    line.append(`${text(label)} · `, value);
+    return line;
+  }));
+  clearTimeout(dateTimer);
+  dateTimer = setTimeout(renderDates, Math.max(1, day.nextDay - Date.now()));
 }
 
 async function loadDefaults() {
   const preferences = readPreferences(stored);
-  for (const input of [discount, days]) {
-    const value = String(preferences[input.name]);
-    if (input.value === input.defaultValue) input.value = value;
-    input.defaultValue = value;
-  }
+  const value = String(preferences.discount);
+  if (discount.value === discount.defaultValue) discount.value = value;
+  discount.defaultValue = value;
+  if (quoteDays.value === savedQuoteDays) quoteDays.value = preferences.quoteDays;
+  savedQuoteDays = preferences.quoteDays;
   if (languageControl) {
     languageControl.value = Object.hasOwn(languages, preferences.language) ? preferences.language : 'auto';
   }
   document.documentElement.dataset.theme = preferences.theme;
   await localize(preferences.language);
-  renderPeriod();
+  renderDates();
 }
 
 await loadDefaults();
-days.addEventListener('input', renderPeriod);
-onSave(form, ({ discount, days }) => patchSettings({
-  discount: discount.valueAsNumber,
-  days: days.valueAsNumber,
-}));
+quoteDays.addEventListener('input', renderDates);
+onSave(form, () => {
+  const changes = {};
+  if (discount.value !== discount.defaultValue) changes.discount = discount.valueAsNumber;
+  if (quoteDays.value !== savedQuoteDays) changes.quoteDays = quoteDays.value;
+  return patchSettings(changes);
+});
 
 languageControl?.addEventListener('change', async () => {
   const notice = document.querySelector('#language-notice');

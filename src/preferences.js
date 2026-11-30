@@ -1,9 +1,15 @@
 (() => {
-  const MAX_DAYS = 365;
+  const quoteDayChoices = ['yesterday', 'day-before', 'both'];
   const settingsKeys = ['discount', 'quoteSettings', 'productRules'];
   const numberInRange = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
   const validDiscount = value => numberInRange(value, 0, 100);
-  const validDays = value => Number.isInteger(value) && numberInRange(value, 1, MAX_DAYS);
+
+  function readQuoteDays(rule) {
+    if (quoteDayChoices.includes(rule?.quoteDays)) return rule.quoteDays;
+    if (Number.isInteger(rule?.days) && rule.days >= 1 && rule.days <= 365) {
+      return rule.days === 1 ? 'yesterday' : 'both';
+    }
+  }
 
   function readPreferences(stored = {}) {
     const settings = stored.quoteSettings ?? {};
@@ -13,7 +19,7 @@
     const showDiscounted = display.discounted !== false;
     return {
       discount: validDiscount(discount) ? discount : 0,
-      days: validDays(settings.days) ? settings.days : 1,
+      quoteDays: readQuoteDays(settings) ?? 'yesterday',
       autoFetch: settings.autoFetch !== false,
       scope: settings.scope === 'detail' ? 'detail' : 'stock',
       theme: ['light', 'dark'].includes(settings.theme) ? settings.theme : 'system',
@@ -24,7 +30,6 @@
         date: display.date !== false,
         chartLink: display.chartLink !== false,
         overview: display.overview !== false,
-        coverage: display.coverage === true,
         localizedNumbers: display.localizedNumbers === true,
         precision: [2, 3, 4].includes(display.precision) ? display.precision : 'auto',
         layout: display.layout === 'stacked' ? 'stacked' : 'inline',
@@ -38,7 +43,7 @@
     const grade = product.qualities?.[quality] ?? {};
     return {
       discount: [grade.discount, product.discount, preferences.discount].find(validDiscount),
-      days: [grade.days, product.days, preferences.days].find(validDays),
+      quoteDays: readQuoteDays(grade) ?? readQuoteDays(product) ?? preferences.quoteDays,
     };
   }
 
@@ -51,6 +56,7 @@
       for (const { quality, ...fields } of changes) {
         const rule = quality === null ? product : qualities[quality] ?? {};
         for (const [field, value] of Object.entries(fields)) {
+          if (field === 'quoteDays') delete rule.days;
           if (value === null) delete rule[field];
           else rule[field] = value;
         }
@@ -68,6 +74,6 @@
   }
 
   globalThis.scwvPreferences = {
-    MAX_DAYS, settingsKeys, readPreferences, priceRule, patchProductRules, validDiscount, validDays,
+    settingsKeys, readPreferences, readQuoteDays, priceRule, patchProductRules, validDiscount,
   };
 })();

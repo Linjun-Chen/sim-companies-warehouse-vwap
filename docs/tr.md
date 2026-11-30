@@ -16,4 +16,6 @@ Güncellemek için yeni dosyaları daha önce yüklediğiniz klasöre kopyalayar
 
 Ürün sayfasında, indirimli fiyatın yanındaki yüzdeye tıklayın. Ürün için varsayılan indirimi ve Q0–Q12 için ayrı indirimleri düzenleyebilirsiniz. Boş alan üst düzey ayarı kullanır. İndirimsiz fiyat için 0 girin. Kaydedince fiyatlar hemen yeniden hesaplanır.
 
+Uzantı menüsünde dünü, önceki günü veya iki günü ayrı ayrı gösterebilirsiniz. UTC’ye göre tamamlanan son iki günün fiyatları sunucu, ürün ve kalite bazında cihazınızda saklanır. Gelen sözleşmelerde bekleyen teklifler için referans fiyatlar gösterilir. Otomatik veri alma açıksa depoda bulunmayan ürün ve kalitelerin eksik fiyatları da sorgulanır.
+
 Uzantı varsayılan olarak Chrome’un görüntüleme dilini kullanır. Araç çubuğunda uzantıyı açıp **Tüm ayarlar → Dil** bölümünden değiştirebilirsiniz.

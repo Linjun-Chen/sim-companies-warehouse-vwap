@@ -16,4 +16,6 @@ Para atualizar, substitua os arquivos na pasta carregada originalmente. Na exten
 
 Na página do produto, clique na porcentagem ao lado do preço com desconto. É possível editar o desconto padrão do produto e os descontos de Q0 a Q12. Deixe um campo em branco para usar a configuração do nível superior ou digite 0 para aplicar o preço sem desconto. Os preços são recalculados ao salvar.
 
+No menu da extensão, selecione ontem, anteontem ou os dois dias separadamente. As cotações dos dois últimos dias completos em UTC são salvas no dispositivo por servidor, produto e qualidade. Os contratos recebidos exibem preços de referência para as ofertas pendentes. Com a consulta automática ativada, a extensão também busca preços de produtos e qualidades que você não tem em estoque.
+
 A extensão segue o idioma do Chrome por padrão. Para trocar, abra a extensão na barra de ferramentas e acesse **Todas as configurações → Idioma**.

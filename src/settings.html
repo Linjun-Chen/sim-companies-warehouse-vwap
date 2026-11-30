@@ -26,16 +26,15 @@
             <label><span data-message="discount"></span>
               <input name="discount" type="number" min="0" max="100" step="0.01" inputmode="decimal" required>
             </label>
-            <label><span data-message="periodDays"></span>
-              <input name="days" type="number" min="1" step="1" inputmode="numeric" required
-                aria-describedby="period-preview">
+            <label><span data-message="quoteDays"></span>
+              <select name="quoteDays" aria-describedby="date-preview">
+                <option value="yesterday" data-message="yesterday"></option>
+                <option value="day-before" data-message="dayBefore"></option>
+                <option value="both" data-message="bothDays"></option>
+              </select>
             </label>
           </div>
-          <p id="period-preview" class="hint"></p>
-          <details class="calculation">
-            <summary data-message="howCalculated"></summary>
-            <p class="hint" data-message="calculation"></p>
-          </details>
+          <p id="date-preview" class="hint"></p>
           <div class="actions">
             <button data-message="save"></button>
             <output role="status"></output>
@@ -61,11 +60,16 @@
             <label><span data-message="discount"></span>
               <input name="discount" type="number" min="0" max="100" step="0.01" inputmode="decimal">
             </label>
-            <label><span data-message="periodDays"></span>
-              <input name="days" type="number" min="1" step="1" inputmode="numeric" aria-describedby="inherit-rule">
+            <label><span data-message="quoteDays"></span>
+              <select name="quoteDays">
+                <option value="" data-message="inheritDays"></option>
+                <option value="yesterday" data-message="yesterday"></option>
+                <option value="day-before" data-message="dayBefore"></option>
+                <option value="both" data-message="bothDays"></option>
+              </select>
             </label>
           </div>
-          <p id="inherit-rule" class="hint" data-message="inherit"></p>
+          <p class="hint" data-message="inheritRules"></p>
           <details id="quality-settings">
             <summary data-message="byQuality"></summary>
             <table>
@@ -73,7 +77,7 @@
                 <tr>
                   <th scope="col" data-message="quality"></th>
                   <th scope="col" data-message="discount"></th>
-                  <th scope="col" data-message="periodDays"></th>
+                  <th scope="col" data-message="quoteDays"></th>
                 </tr>
               </thead>
               <tbody id="quality-rows"></tbody>
@@ -95,7 +99,6 @@
             <label><input name="date" type="checkbox"> <span data-message="showDate"></span></label>
             <label><input name="chartLink" type="checkbox"> <span data-message="showChart"></span></label>
             <label><input name="overview" type="checkbox"> <span data-message="showOverview"></span></label>
-            <label><input name="coverage" type="checkbox"> <span data-message="showCoverage"></span></label>
             <label><input name="localizedNumbers" type="checkbox"> <span data-message="localizedNumbers"></span></label>
           </div>
           <div class="fields">
@@ -146,7 +149,12 @@
       <tr>
         <th scope="row"></th>
         <td><input type="number" min="0" max="100" step="0.01" inputmode="decimal"></td>
-        <td><input type="number" min="1" step="1" inputmode="numeric"></td>
+        <td><select>
+          <option value="" data-message="inheritDays"></option>
+          <option value="yesterday" data-message="yesterday"></option>
+          <option value="day-before" data-message="dayBefore"></option>
+          <option value="both" data-message="bothDays"></option>
+        </select></td>
       </tr>
     </template>
   </body>

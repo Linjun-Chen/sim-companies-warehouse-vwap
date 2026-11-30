@@ -16,4 +16,6 @@ Aby zaktualizować rozszerzenie, zastąp pliki w dotychczasowym folderze. Klikni
 
 Na stronie produktu kliknij wartość procentową obok ceny po rabacie. Możesz zmienić rabat produktu i rabaty dla jakości od Q0 do Q12. Puste pole przejmuje ustawienie z wyższego poziomu. Wartość 0 oznacza cenę bez rabatu. Po zapisaniu ceny zostaną od razu przeliczone.
 
+W menu rozszerzenia można wybrać wczoraj, przedwczoraj lub oba dni osobno. Notowania z dwóch ostatnich pełnych dni UTC są zapisywane lokalnie dla każdego serwera, produktu i poziomu jakości. W kontraktach przychodzących ceny referencyjne wyświetlają się przy ofertach oczekujących. Automatyczne pobieranie uzupełnia brakujące ceny także dla produktów i poziomów jakości bez zapasów.
+
 Domyślnie rozszerzenie korzysta z języka Chrome. Aby go zmienić, otwórz rozszerzenie na pasku narzędzi i wybierz **Wszystkie ustawienia → Język**.

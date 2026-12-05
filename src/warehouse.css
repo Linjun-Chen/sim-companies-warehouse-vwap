@@ -1,9 +1,11 @@
 .scwv-quote {
+  --scwv-divider: color-mix(in srgb, currentColor 21%, transparent);
+  --scwv-highlight: color-mix(in srgb, currentColor 9%, transparent);
   border-inline-start: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   color: inherit;
   display: inline-flex;
   flex-direction: column;
-  gap: 0.15em;
+  gap: 0.24em;
   margin-block: 0.15em;
   margin-inline-start: 0.62em;
   padding-inline-start: 0.62em;
@@ -11,12 +13,15 @@
   min-width: 0;
   box-sizing: border-box;
   vertical-align: middle;
-  font-size: 0.79em;
+  font-size: 0.82em;
   font-weight: 400;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
-.scwv-daily-quote {
+.scwv-daily-quote,
+.scwv-prices,
+.scwv-quote-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -24,30 +29,41 @@
   min-inline-size: 0;
 }
 
-.scwv-daily-quote > span:not(.scwv-status) {
-  white-space: nowrap;
-}
-
-.scwv-daily-quote > small {
-  font-size: 0.86em;
-  opacity: 0.88;
+.scwv-prices {
   overflow-wrap: anywhere;
 }
 
-.scwv-daily-quote > a {
-  color: inherit;
-  font-size: 0.9em;
-  text-decoration: underline;
-  text-underline-offset: 0.19em;
+.scwv-market-price b,
+.scwv-copy-price,
+.scwv-discount-trigger,
+.scwv-quote-meta a {
   white-space: nowrap;
 }
 
-.scwv-daily-quote > a:focus-visible {
+.scwv-quote-meta {
+  column-gap: 0.7em;
+  color: color-mix(in srgb, currentColor 85%, transparent);
+  font-size: 0.88em;
+}
+
+.scwv-quote-meta > small,
+.scwv-today-reference small {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.scwv-quote-meta > a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.19em;
+}
+
+.scwv-quote-meta > a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 
-.scwv-quote .scwv-discount-trigger {
+.scwv-quote :is(.scwv-discount-trigger, .scwv-copy-price) {
   appearance: none;
   background: transparent;
   border: 0;
@@ -60,6 +76,47 @@
   text-underline-offset: 0.19em;
 }
 
+.scwv-quote .scwv-copy-price {
+  position: relative;
+  background: var(--scwv-highlight);
+  border-radius: 0.22em;
+  font-weight: 700;
+  min-block-size: 1.5em;
+  padding-inline: 0.24em 1.22em;
+  text-decoration-style: dotted;
+}
+
+.scwv-copy-price::before,
+.scwv-copy-price::after {
+  position: absolute;
+  inset-inline-end: 0.27em;
+  inset-block-start: 0.42em;
+  inline-size: 0.42em;
+  block-size: 0.46em;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 0.08em;
+  content: "";
+  pointer-events: none;
+}
+
+.scwv-copy-price::before {
+  inset-inline-end: 0.43em;
+  inset-block-start: 0.58em;
+  border-block-start: 0;
+  border-inline-end: 0;
+}
+
+.scwv-quote .scwv-copy-price:hover {
+  background: color-mix(in srgb, currentColor 19%, transparent);
+}
+
+.scwv-copy-status:not(:empty) {
+  margin-inline-start: 0.35em;
+  font-size: 0.86em;
+}
+
+.scwv-copy-price:focus-visible,
 .scwv-discount-trigger:focus-visible,
 .scwv-discount-editor :focus-visible {
   outline: 2px solid currentColor;
@@ -170,6 +227,18 @@
   margin-inline-start: 0;
 }
 
+.scwv-sent-quote {
+  border-block-end: 1px solid var(--scwv-divider);
+  padding-block-end: 0.26em;
+}
+
+.scwv-today-reference {
+  margin-block-start: 0.14em;
+  padding: 0.22em 0.42em;
+  border-radius: 0.22em;
+  background: var(--scwv-highlight);
+}
+
 .scwv-overview {
   margin-block-start: 1em;
   border-block-start: 1px solid color-mix(in srgb, currentColor 35%, transparent);
@@ -195,6 +264,11 @@
   .scwv-quote {
     display: flex;
     width: fit-content;
+    flex-basis: 100%;
     margin-inline-start: 0;
+  }
+
+  .scwv-quote-meta {
+    flex-basis: 100%;
   }
 }

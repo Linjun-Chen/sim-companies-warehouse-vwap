@@ -3,6 +3,12 @@
   const DAY_SECONDS = DAY_MS / 1000;
   const isoDate = timestamp => new Date(timestamp * 1000).toISOString().slice(0, 10);
 
+  function utcTimestamp(date) {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return NaN;
+    const seconds = Date.parse(`${date}T00:00:00Z`) / 1000;
+    return Number.isFinite(seconds) && isoDate(seconds) === date ? seconds : NaN;
+  }
+
   function tradingDay(now = Date.now()) {
     const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
     const timestamp = (todayStart - DAY_MS) / 1000;
@@ -21,5 +27,5 @@
     return [choice === 'day-before' ? dayBefore : yesterday];
   }
 
-  globalThis.scwvDates = { DAY_MS, DAY_SECONDS, isoDate, tradingDay, selectedDates };
+  globalThis.scwvDates = { DAY_MS, DAY_SECONDS, isoDate, utcTimestamp, tradingDay, selectedDates };
 })();

@@ -92,6 +92,10 @@ function hasDraft() {
 
 function openProduct(id) {
   if (!Number.isSafeInteger(id) || id < 1) return;
+  if (ruleForm.getAttribute('aria-busy') === 'true') {
+    setNotice(pickerNotice, 'saving');
+    return;
+  }
   if (productId && id !== productId && hasDraft()) {
     setNotice(pickerNotice, 'saveDraftFirst');
     return;
@@ -135,6 +139,7 @@ ruleForm.addEventListener('input', () => {
 });
 ruleForm.addEventListener('reset', event => {
   event.preventDefault();
+  if (ruleForm.getAttribute('aria-busy') === 'true') return;
   setNotice(pickerNotice);
   setNotice(ruleNotice);
   showRules();
@@ -158,9 +163,9 @@ onSave(ruleForm, async () => {
 const appearance = find('#appearance');
 let savedAppearance = {};
 function showAppearance() {
-  const { autoFetch, scope, theme, display: { vwap, discounted, precision, ...display } } = preferences;
+  const { autoFetch, scope, refreshFormerStock, theme, display: { vwap, discounted, precision, ...display } } = preferences;
   const prices = vwap ? (discounted ? 'both' : 'vwap') : 'discounted';
-  const values = { autoFetch, scope, theme, ...display, prices, precision: String(precision) };
+  const values = { autoFetch, scope, refreshFormerStock, theme, ...display, prices, precision: String(precision) };
   for (const [key, value] of Object.entries(values)) {
     const control = appearance.elements.namedItem(key);
     const property = control.type === 'checkbox' ? 'checked' : 'value';

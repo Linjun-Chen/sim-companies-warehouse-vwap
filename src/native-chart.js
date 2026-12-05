@@ -5,9 +5,12 @@
   const realmEndpoint = /^\/api\/v1\/realm\/[012]\/(switch|sync)\/$/;
   const stock = new Map();
   let sequence = 0;
+  let authRequest = 0;
   let lastAuth = 0;
   let lastSwitch = 0;
+  let playerId;
   let company;
+  const validId = id => Number.isSafeInteger(id) && id > 0;
 
   function observedRequest(method, input) {
     try {
@@ -15,16 +18,21 @@
       if (url.origin !== location.origin) return;
       const verb = method.toUpperCase();
       const { href, pathname } = url;
+      const startedAt = Date.now();
       if (verb === 'POST') {
         const realmChange = realmEndpoint.exec(pathname);
-        if (realmChange) return { kind: realmChange[1], href, sequence: ++sequence };
+        if (realmChange) return { kind: realmChange[1], href, sequence: ++sequence, playerId, startedAt };
       }
       if (verb !== 'GET') return;
-      if (pathname === '/api/v3/companies/auth-data/') return { kind: 'auth', href, sequence: ++sequence };
+      if (pathname === '/api/v3/companies/auth-data/') {
+        authRequest = ++sequence;
+        return { kind: 'auth', href, sequence: authRequest, startedAt };
+      }
       const stockRequest = stockEndpoint.exec(pathname);
       if (stockRequest) {
         return {
-          kind: 'inventory', href, companyId: Number(stockRequest[1]), sequence: ++sequence, startedAt: Date.now(),
+          kind: 'inventory', href, companyId: Number(stockRequest[1]), sequence: ++sequence, startedAt,
+          playerId, pendingAuth: playerId === undefined ? authRequest : undefined,
         };
       }
       const product = chartRoute.exec(location.pathname)?.[1];
@@ -32,7 +40,7 @@
       if (!match || match[2] !== product || Number(match[3]) > 12) return;
       return {
         kind: 'chart', href, realm: Number(match[1]), resource: Number(product), quality: Number(match[3]),
-        startedAt: Date.now(),
+        startedAt,
       };
     } catch {
       return;
@@ -41,13 +49,17 @@
 
   function publishInventory() {
     const snapshot = stock.get(company?.companyId);
+    // The first authenticated company lookup can finish after its own stock read.
+    const verified = snapshot && validId(company.playerId) && (snapshot.playerId === company.playerId ||
+      (snapshot.pendingAuth > 0 && snapshot.pendingAuth === company.authSequence));
+    if (verified) snapshot.playerId = company.playerId;
     window.postMessage({
       type: 'scwv:native-inventory',
       realm: company?.realmId,
       companyId: company?.companyId,
       playerId: company?.playerId,
-      products: snapshot?.products,
-      observedAt: snapshot?.startedAt,
+      products: verified ? snapshot.products : undefined,
+      observedAt: verified ? snapshot.startedAt : undefined,
     }, location.origin);
   }
 
@@ -55,16 +67,21 @@
     if (!Array.isArray(data) || request.sequence < lastSwitch ||
         stock.get(request.companyId)?.sequence > request.sequence) return;
     const owned = new Map();
-    for (const { kind, quality, amount } of data) {
-      if (!(amount > 0) || !Number.isSafeInteger(kind) || kind < 1 ||
-          !Number.isInteger(quality) || quality < 0 || quality > 12) continue;
+    for (const row of data) {
+      const { kind, quality, amount: raw } = row ?? {};
+      const amount = typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : raw;
+      if (!validId(kind) || !Number.isInteger(quality) || quality < 0 || quality > 12 ||
+          !Number.isFinite(amount) || amount < 0) return;
+      if (amount === 0) continue;
       if (!owned.has(kind)) owned.set(kind, new Set());
       owned.get(kind).add(quality);
     }
     const products = [...owned].map(([resource, qualities]) => ({
       resource, qualities: [...qualities].sort((a, b) => a - b),
     }));
-    stock.set(request.companyId, { sequence: request.sequence, startedAt: request.startedAt, products });
+    const { sequence, startedAt, playerId: owner, pendingAuth } = request;
+    if (owner !== undefined && owner !== playerId) return;
+    stock.set(request.companyId, { sequence, startedAt, playerId: owner, pendingAuth, products });
     if (request.companyId === company?.companyId) publishInventory();
   }
 
@@ -81,18 +98,27 @@
       }
       lastAuth = request.sequence;
       const active = data?.authCompany;
-      const previous = company;
-      company = Number.isSafeInteger(active?.companyId) && [0, 1, 2].includes(active.realmId)
+      const observedPlayer = data?.authUser?.playerId;
+      const confirmed = validId(observedPlayer);
+      const owner = confirmed ? observedPlayer
+        : request.kind !== 'auth' && request.playerId === playerId ? playerId : undefined;
+      if (playerId !== undefined && owner !== playerId) stock.clear();
+      playerId = owner;
+      company = validId(active?.companyId) && [0, 1, 2].includes(active.realmId)
         ? {
           companyId: active.companyId,
           realmId: active.realmId,
-          playerId: data?.authUser?.playerId ?? (request.kind !== 'auth' ? previous?.playerId : undefined),
+          playerId,
+          authSequence: confirmed ? request.sequence : company?.authSequence,
         }
         : undefined;
-      if (previous?.companyId !== company?.companyId || previous?.realmId !== company?.realmId) {
-        stock.delete(previous?.companyId);
-        publishInventory();
+      if (playerId !== undefined && (confirmed || company)) {
+        window.postMessage({
+          type: 'scwv:native-auth', realm: company?.realmId, companyId: company?.companyId,
+          playerId, confirmed, observedAt: request.startedAt,
+        }, location.origin);
       }
+      publishInventory();
       return;
     }
 

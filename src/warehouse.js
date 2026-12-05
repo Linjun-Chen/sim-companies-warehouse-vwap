@@ -5,15 +5,18 @@
   const resourceImagePattern = /\/images\/(?:resources|resource\/[^/]+)\/([\w-]+)(?:\.[a-f0-9]+)?\.png$/i;
   const chartRoute = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?market\/resource\/(\d+)\/chart\/?$/i;
   const { settingsKeys, readPreferences, priceRule } = globalThis.scwvPreferences;
-  const { tradingDay, selectedDates } = globalThis.scwvDates;
+  const { DAY_SECONDS, isoDate, utcTimestamp, tradingDay, selectedDates } = globalThis.scwvDates;
   const { uiLanguage, direction, translator } = globalThis.scwvI18n;
   const { readMarket } = globalThis.scwvMarketRequest;
   const productNames = globalThis.scwvProductNames;
   const productIcons = globalThis.scwvProductIcons;
   const browserLanguage = chrome.i18n.getUILanguage();
   const quoteClass = 'scwv-quote';
+  const pageEvents = new AbortController();
   const catalogReads = new Map();
   const priceFormats = new Map();
+  const percentageFormats = new Map();
+  const gameNumberFormats = new Map();
   const timeFormats = new Map();
   const statuses = {
     'cache-only': 'cacheMissing',
@@ -23,6 +26,7 @@
     'rate-limited': 'rateLimited',
     unsupported: 'unsupported',
     'no-trades': 'noTrades',
+    'await-close': 'contractAwaitClose',
   };
   const issues = {
     network: 'network',
@@ -40,8 +44,46 @@
   let overview;
   let overviewKey;
   let discountEditor;
+  let observer;
   let scanTimer;
   let refreshTimer;
+
+  function clearQuotes() {
+    overview?.remove();
+    overview = undefined;
+    document.querySelectorAll(`.${quoteClass}`).forEach(node => node.remove());
+  }
+
+  function detachPage() {
+    // Chrome can leave content-script listeners in an open tab after an extension reload.
+    if (pageEvents.signal.aborted) return;
+    pageEvents.abort();
+    observer?.disconnect();
+    clearTimeout(scanTimer);
+    clearTimeout(refreshTimer);
+    discountEditor?.remove();
+    discountEditor = undefined;
+    current = null;
+    clearQuotes();
+  }
+
+  function checkConnection() {
+    if (pageEvents.signal.aborted) return false;
+    if (globalThis.chrome?.runtime?.id) return true;
+    detachPage();
+    return false;
+  }
+
+  async function sendToWorker(message) {
+    if (!checkConnection()) return null;
+    try {
+      return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (error?.message === 'Extension context invalidated.') detachPage();
+      else checkConnection();
+      return null;
+    }
+  }
 
   function getQuality(badge) {
     if (badge?.tagName !== 'SPAN') return null;
@@ -84,18 +126,55 @@
     return null;
   }
 
+  function contractDate(total, latestDay) {
+    const value = total.querySelector('time[datetime]')?.dateTime ?? '';
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+        !Number.isFinite(utcTimestamp(value.slice(0, 10)))) return;
+    const day = Math.floor(Date.parse(value) / (DAY_SECONDS * 1000)) * DAY_SECONDS;
+    if (Number.isFinite(day) && day <= latestDay) return isoDate(day);
+  }
+
+  function readOfferPrice(price) {
+    const nativeLang = /^\/([a-z]{2}(?:-[a-z]{2})?)\/headquarters\//i.exec(location.pathname)?.[1]
+      ?? document.documentElement.lang;
+    const locale = /^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/i.test(nativeLang) ? nativeLang : 'en';
+    if (!gameNumberFormats.has(locale)) {
+      const format = new Intl.NumberFormat(locale);
+      const parts = format.formatToParts(12345.6);
+      gameNumberFormats.set(locale, {
+        decimal: parts.find(part => part.type === 'decimal')?.value ?? '.',
+        group: parts.find(part => part.type === 'group')?.value,
+        digits: format.resolvedOptions().numberingSystem === 'latn' ? [] :
+          Array.from({ length: 10 }, (_, number) => format.format(number)),
+      });
+    }
+    const { decimal, group, digits } = gameNumberFormats.get(locale);
+    let amount = price.textContent.replace(/[\s\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+    if (!amount.startsWith('$')) return;
+    amount = amount.slice(1);
+    if (group) amount = amount.replaceAll(group, '');
+    amount = amount.replace(decimal, '.');
+    for (const [number, digit] of digits.entries()) amount = amount.replaceAll(digit, String(number));
+    // The game shows the contract's unit price with exactly three decimal places.
+    if (/^\d+\.\d{3}$/.test(amount) && Number.isFinite(Number(amount))) return Number(amount);
+  }
+
   function readIncoming() {
     const rows = [];
     const gradesByProduct = new Map();
+    const targets = new Map();
+    const day = tradingDay();
+    const latestDay = day.timestamp + DAY_SECONDS;
     let realm;
     // The game's contract total identifies the card independently of its language.
     for (const total of document.querySelectorAll('div[tabindex="0"][aria-label] > div > .erbaczv1')) {
       const info = total.parentElement.parentElement.firstElementChild;
-      const icon = info.firstElementChild;
-      const line = info.lastElementChild;
+      const icon = info?.firstElementChild;
+      const line = info?.lastElementChild;
       const seller = line?.querySelector(':scope > a[href]');
       const company = seller?.origin === location.origin && companyPattern.exec(seller.pathname);
-      if (!company || !line.querySelector(':scope > b')) continue;
+      const price = line?.querySelector(':scope > b');
+      if (!company || !price) continue;
 
       const image = resourceImagePattern.exec(icon?.querySelector(':scope > img')?.src ?? '');
       const resource = productIcons.get(image?.[1].toLowerCase());
@@ -106,14 +185,26 @@
       const sellerRealm = Number(company[1]);
       realm ??= sellerRealm;
       if (realm !== sellerRealm) continue;
-      rows.push({ resource, quality, line });
+      const date = contractDate(total, latestDay);
+      rows.push({ resource, quality, line, date, offer: readOfferPrice(price) });
+      if (date) targets.set(`${resource}/${quality}/${date}`, { resource, quality, date });
       if (!gradesByProduct.has(resource)) gradesByProduct.set(resource, new Set());
-      gradesByProduct.get(resource).add(quality);
+      const grades = gradesByProduct.get(resource);
+      if (grades.has(quality)) continue;
+      grades.add(quality);
+      const { quoteDays } = priceRule(preferences, resource, quality);
+      const recentDates = selectedDates(day, quoteDays).map(target => target.date);
+      if (preferences.display.discounted) recentDates.push(day.date);
+      for (const targetDate of recentDates) {
+        targets.set(`${resource}/${quality}/${targetDate}`, { resource, quality, date: targetDate });
+      }
     }
     if (!rows.length) return null;
     const products = [...gradesByProduct].sort(([a], [b]) => a - b)
       .map(([resource, grades]) => ({ resource, qualities: [...grades].sort((a, b) => a - b) }));
-    return { realm, rows, products };
+    const targetsByDate = [...targets.values()].sort((a, b) =>
+      b.date.localeCompare(a.date) || a.resource - b.resource || a.quality - b.quality);
+    return { realm, rows, products, targets: targetsByDate };
   }
 
   function readContext() {
@@ -137,36 +228,113 @@
     }
     if (!products.length) return null;
     const autoFetch = preferences.autoFetch && (preferences.scope === 'stock' || !isOverview);
-    const id = JSON.stringify([path, realm, products.map(({ resource, qualities }) => [resource, qualities])]);
+    const id = JSON.stringify([path, realm, products.map(({ resource, qualities }) => [resource, qualities]), incoming?.targets]);
     return { id, realm, detail, isOverview, incoming, products, autoFetch };
   }
 
   function show(node, children, key) {
     if (node.dataset.rendered === key) return;
+    const active = document.activeElement;
+    const row = node.contains(active) && active.closest('.scwv-daily-quote');
+    const control = row && ['.scwv-copy-price', '.scwv-discount-trigger', 'a'].find(selector => active.matches(selector));
     node.replaceChildren(...children);
     node.dataset.rendered = key;
+    if (control) {
+      const replacement = children.find(child => child.dataset.date === row.dataset.date &&
+        child.dataset.kind === row.dataset.kind);
+      replacement?.querySelector(control)?.focus({ preventScroll: true });
+    }
   }
 
   function textPart(label, value) {
     const part = document.createElement('span');
+    part.className = 'scwv-market-price';
     const number = document.createElement('b');
     number.textContent = value;
     part.append(`${label} `, number);
     return part;
   }
 
-  function priceText(amount) {
+  function priceText(amount, plain = false) {
     const { precision, localizedNumbers } = preferences.display;
     const digits = precision === 'auto' ? (amount < 10 ? 3 : 2) : precision;
-    const locale = localizedNumbers ? language : 'en-US';
-    const key = `${locale}/${digits}`;
+    const locale = !plain && localizedNumbers ? language : 'en-US';
+    const key = `${locale}/${digits}/${plain}`;
     if (!priceFormats.has(key)) {
-      priceFormats.set(key, new Intl.NumberFormat(locale, {
+      const options = plain ? { useGrouping: false } : {
         style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol',
-        minimumFractionDigits: digits, maximumFractionDigits: digits,
+      };
+      priceFormats.set(key, new Intl.NumberFormat(locale, {
+        ...options, minimumFractionDigits: digits, maximumFractionDigits: digits,
       }));
     }
     return priceFormats.get(key).format(amount);
+  }
+
+  function discountedPart(label, amount) {
+    const part = document.createElement('span');
+    part.className = 'scwv-discounted-price';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'scwv-copy-price';
+    button.textContent = priceText(amount);
+    button.title = text('copyPrice', button.textContent);
+    button.setAttribute('aria-label', button.title);
+    const status = document.createElement('output');
+    status.className = 'scwv-copy-status';
+    const value = priceText(amount, true);
+    let timer;
+    let attempt = 0;
+    isolateQuoteControl(button);
+    button.addEventListener('click', async event => {
+      event.stopPropagation();
+      if (!checkConnection()) return;
+      const clicked = ++attempt;
+      clearTimeout(timer);
+      status.textContent = '';
+      let message;
+      try {
+        await navigator.clipboard.writeText(value);
+        message = 'priceCopied';
+      } catch {
+        message = 'copyPriceFailed';
+      }
+      if (clicked !== attempt || !button.isConnected) return;
+      status.textContent = text(message);
+      timer = setTimeout(() => { status.textContent = ''; }, 2000);
+    });
+    part.append(`${label} `, button, status);
+    return part;
+  }
+
+  function percentageText(ratio) {
+    const locale = preferences.display.localizedNumbers ? language : 'en-US';
+    if (!percentageFormats.has(locale)) {
+      percentageFormats.set(locale, new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }));
+    }
+    return percentageFormats.get(locale).format(Math.abs(ratio));
+  }
+
+  function contractComparison(offer, vwap) {
+    if (offer === undefined) return text('contractPriceUnknown');
+    const difference = Math.round((offer / vwap - 1) * 10_000) / 10_000;
+    if (difference === 0) return text('contractAtMarket');
+    const percentage = percentageText(difference);
+    if (difference > 0) return text('contractAbove', percentage);
+    const description = text('contractBelow', percentage);
+    if (!language.startsWith('zh-')) return description;
+    const locale = preferences.display.localizedNumbers ? language : 'en-US';
+    const folds = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format((1 + difference) * 10);
+    return `${description}（${folds} 折）`;
+  }
+
+  function referenceComparison(offer, reference) {
+    if (offer === undefined) return text('contractPriceUnknown');
+    if (reference === 0) return offer === 0 ? text('contractAtReference')
+      : text('contractAboveReference', priceText(offer));
+    const difference = Math.round((offer / reference - 1) * 10_000) / 10_000;
+    if (difference === 0) return text('contractAtReference');
+    return text(difference > 0 ? 'contractAboveReference' : 'contractBelowReference', percentageText(difference));
   }
 
   function productName(resource) {
@@ -175,6 +343,7 @@
   }
 
   function openDiscountEditor(resource, quality, line) {
+    if (!checkConnection()) return;
     if (discountEditor?.open) return;
     const product = preferences.productRules[resource] ?? {};
     const dialog = document.createElement('dialog');
@@ -235,22 +404,35 @@
     save.textContent = text('save');
     actions.append(notice, cancel, save);
     form.append(fields, hint, actions);
+    const controls = [...inputs.map(({ input }) => input), cancel, save];
+    let saving = false;
+    form.addEventListener('input', () => { if (!saving) notice.textContent = ''; });
+    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
     form.addEventListener('submit', async event => {
       event.preventDefault();
+      if (saving) return;
       const changes = inputs.filter(({ input }) => input.value !== input.defaultValue)
         .map(({ quality, input }) => ({ quality, discount: input.value === '' ? null : input.valueAsNumber }));
-      save.disabled = true;
-      const saved = !changes.length || await chrome.runtime.sendMessage({
+      saving = true;
+      form.setAttribute('aria-busy', 'true');
+      for (const control of controls) control.disabled = true;
+      notice.textContent = text('saving');
+      const saved = !changes.length || await sendToWorker({
         type: 'warehouse-vwap:discounts', pathname: location.pathname, resource, changes,
-      }).catch(() => false);
+      });
+      if (!checkConnection() || !dialog.open) return;
       if (saved) {
         dialog.close();
       } else {
+        saving = false;
         notice.textContent = text('saveFailed');
-        save.disabled = false;
+        for (const control of controls) control.disabled = false;
+        form.removeAttribute('aria-busy');
       }
     });
 
+    dialog.addEventListener('click', checkConnection);
+    dialog.addEventListener('keydown', checkConnection);
     dialog.addEventListener('close', () => {
       dialog.remove();
       if (discountEditor === dialog) discountEditor = undefined;
@@ -274,6 +456,7 @@
     button.title = text('editDiscounts');
     button.setAttribute('aria-label', `${text('editDiscounts')} · Q${quality} · ${text('discountApplied', discount)}`);
     button.setAttribute('aria-haspopup', 'dialog');
+    isolateQuoteControl(button);
     button.addEventListener('click', event => {
       event.stopPropagation();
       openDiscountEditor(resource, quality, line);
@@ -301,6 +484,59 @@
     return text(statuses[quote.status] ?? issues[issue] ?? (httpStatus ? 'unavailableHttp' : 'unavailable'), httpStatus);
   }
 
+  function isolateQuoteControl(control) {
+    const stopActivationKey = event => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    };
+    control.addEventListener('keydown', stopActivationKey);
+    control.addEventListener('keyup', stopActivationKey);
+  }
+
+  function quoteGroup(className) {
+    const group = document.createElement('span');
+    group.className = className;
+    return group;
+  }
+
+  function quoteDate(date) {
+    const stamp = document.createElement('small');
+    stamp.dir = 'ltr';
+    stamp.textContent = `${date} UTC`;
+    return stamp;
+  }
+
+  function todayReference(context, date, quote, discount, offer) {
+    const row = document.createElement('span');
+    row.className = 'scwv-daily-quote scwv-today-reference';
+    row.dataset.date = date;
+    row.dataset.kind = 'contractTodayReference';
+    row.dataset.state = quote?.status ?? 'checking';
+    const dateText = `${date} UTC`;
+    row.title = `${text('yesterdayVwap')} · ${dateText} · ${text('discountApplied', discount)}`;
+    const prices = quoteGroup('scwv-prices');
+    if (quote?.status === 'price') {
+      const reference = quote.vwap * (1 - discount / 100);
+      const comparison = quoteGroup('scwv-comparison');
+      comparison.textContent = referenceComparison(offer, Number(priceText(reference, true)));
+      const reduction = document.createElement('small');
+      reduction.textContent = text('discountApplied', discount);
+      prices.append(discountedPart(text('contractTodayReference'), reference), reduction, comparison);
+    } else {
+      const status = document.createElement('span');
+      status.className = 'scwv-status';
+      const message = context.readError ? text('worker') : quoteStatus(quote, context.snapshot?.stage, text);
+      status.textContent = `${text('contractTodayReference')} · ${message}`;
+      prices.append(status);
+    }
+    row.append(prices);
+    if (preferences.display.date) {
+      const meta = quoteGroup('scwv-quote-meta');
+      meta.append(quoteDate(date));
+      row.append(meta);
+    }
+    return row;
+  }
+
   function chartLink({ realm, resource }, quality, text) {
     const link = document.createElement('a');
     link.href = `/market/resource/${resource}/chart/?realm=${realm}&quality=${quality}`;
@@ -308,6 +544,7 @@
     link.rel = 'noopener noreferrer';
     link.textContent = text('chart');
     link.title = text('chartHint', quality);
+    isolateQuoteControl(link);
     link.addEventListener('click', event => event.stopPropagation());
     return link;
   }
@@ -375,18 +612,22 @@
     const day = tradingDay();
     const snapshot = context.snapshot;
     const { display } = preferences;
+    const showChart = display.chartLink && (context.realm === 0 || context.realm === 1);
     const quotes = new Map(snapshot?.quotes
       .filter(quote => snapshot.date === day.date || hasCandle(quote))
       .map(quote => [`${quote.resource}/${quote.quality}/${quote.date}`, quote]));
     const rows = context.incoming?.rows ?? context.detail?.rows ?? overviewRows(context, day, quotes);
 
-    for (const { resource, quality, line } of rows) {
+    for (const { resource, quality, line, date: sentDate, offer } of rows) {
       const { quoteDays, discount } = priceRule(preferences, resource, quality);
-      const days = selectedDates(day, quoteDays).map(({ date, label }) =>
-        ({ date, label, quote: quotes.get(`${resource}/${quality}/${date}`) }));
+      const dates = selectedDates(day, quoteDays);
+      if (context.incoming) dates.unshift({ date: sentDate, label: 'contractDay' });
+      const days = dates.map(({ date, label }) =>
+        ({ date, label, quote: date > day.date && context.realm !== 2 ? { status: 'await-close' }
+          : quotes.get(`${resource}/${quality}/${date}`) }));
       const editIndex = Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
-      const helpIndex = days.findIndex(({ quote }) => quote &&
-        !['price', 'no-trades', 'unsupported', 'sign-in'].includes(quote.status));
+      const retryNoticeIndex = days.findIndex(({ quote }) => quote &&
+        !['price', 'no-trades', 'unsupported', 'sign-in', 'await-close'].includes(quote.status));
       let pill = line.querySelector(`:scope > .${quoteClass}`);
       if (!pill) {
         pill = document.createElement('span');
@@ -398,71 +639,83 @@
       pill.dir = direction(language);
       pill.dataset.layout = display.layout;
       const children = days.map(({ date, label, quote }, index) => {
+        const sent = label === 'contractDay';
         const daily = document.createElement('span');
         daily.className = 'scwv-daily-quote';
-        daily.dataset.date = date;
-        daily.dataset.state = quote?.status ?? 'checking';
+        if (sent) daily.classList.add('scwv-sent-quote');
+        daily.dataset.date = date ?? '';
+        daily.dataset.kind = label;
+        daily.dataset.state = date ? quote?.status ?? 'checking' : 'unknown-date';
         const dateText = `${date} UTC`;
-        const title = [`Q${quality}`, dateText];
+        const title = date ? [`Q${quality}`, dateText] : [`Q${quality}`];
         const edit = display.discounted && index === editIndex
           ? discountButton(resource, quality, discount, line) : null;
+        const prices = quoteGroup('scwv-prices');
+        const meta = quoteGroup('scwv-quote-meta');
 
         if (quote?.status === 'price') {
-          if (display.vwap) daily.append(textPart(text(`${label}Vwap`), priceText(quote.vwap)));
+          if (display.vwap) prices.append(textPart(text(`${label}Vwap`), priceText(quote.vwap)));
+          if (sent) {
+            const comparison = quoteGroup('scwv-comparison');
+            comparison.textContent = contractComparison(offer, quote.vwap);
+            prices.append(comparison);
+          }
           if (display.discounted) {
-            const caption = display.vwap ? text('discounted') : `${text(label)} · ${text('discounted')}`;
-            const price = textPart(caption, priceText(quote.vwap * (1 - discount / 100)));
+            const caption = sent ? text('contractReference')
+              : display.vwap ? text('discounted') : `${text(label)} · ${text('discounted')}`;
+            const price = discountedPart(caption, quote.vwap * (1 - discount / 100));
             if (edit) price.append(' ', edit);
-            daily.append(price);
+            prices.append(price);
           }
           title.push(text(quote.source === 'native' ? 'nativeSource' : 'officialSource'), text('discountApplied', discount));
         } else {
           const status = document.createElement('span');
           status.className = 'scwv-status';
-          const message = context.readError && !hasCandle(quote) ? text('worker') : quoteStatus(quote, snapshot?.stage, text);
-          status.textContent = `${text(label)} · ${message}`;
-          daily.append(status);
-          if (edit) daily.append(edit);
+          const message = context.readError && quote?.status !== 'await-close'
+            ? text('worker') : quoteStatus(quote, snapshot?.stage, text);
+          status.textContent = date ? `${text(label)} · ${message}` : text('contractDateUnknown');
+          prices.append(status);
+          if (edit) prices.append(edit);
           if (quote?.detail?.stage === 'token') title.push(text('chartToken'));
           if (quote?.status === 'forbidden') title.push(text('chartAccess'));
+          const fallback = statuses[quote?.detail?.fallback];
+          if (fallback) status.append(` · ${text('backgroundResult', text(fallback))}`);
         }
-        if (display.date) {
-          const stamp = document.createElement('small');
-          stamp.dir = 'ltr';
-          stamp.textContent = dateText;
-          daily.append(stamp);
-        }
-        if (index === helpIndex && quote.retryAt > Date.now()) {
+        if (date && display.date) meta.append(quoteDate(date));
+        if (index === retryNoticeIndex && quote.retryAt > Date.now()) {
           const nextRead = document.createElement('small');
           nextRead.textContent = text('nextRead', timeText(quote.retryAt));
-          daily.append(nextRead);
+          meta.append(nextRead);
         }
-        if (index === helpIndex && display.chartLink) daily.append(chartLink({ realm: context.realm, resource }, quality, text));
+        if (index === 0 && showChart) meta.append(chartLink({ realm: context.realm, resource }, quality, text));
+        daily.append(prices);
+        if (meta.childElementCount) daily.append(meta);
         daily.title = title.join(' · ');
         return daily;
       });
-      show(pill, children, JSON.stringify([language, resource, quality,
+      if (context.incoming && display.discounted) {
+        const yesterday = quotes.get(`${resource}/${quality}/${day.date}`);
+        children.push(todayReference(context, day.date, yesterday, discount, offer));
+      }
+      show(pill, children, JSON.stringify([language, context.realm, resource, quality,
         ...children.map(child => [child.dataset.state, child.title, child.textContent])]));
     }
   }
 
-  async function readSnapshot(context, peek) {
-    try {
-      return await chrome.runtime.sendMessage({
-        type: 'warehouse-vwap:quotes',
-        pathname: location.pathname,
-        realm: context.realm,
-        products: context.products,
-        autoFetch: context.autoFetch,
-        peek,
-      });
-    } catch {
-      return null;
-    }
+  function readSnapshot(context, peek) {
+    return sendToWorker({
+      type: 'warehouse-vwap:quotes',
+      pathname: location.pathname,
+      realm: context.realm,
+      products: context.products,
+      contracts: context.incoming?.targets,
+      autoFetch: context.autoFetch,
+      peek,
+    });
   }
 
   async function refresh(context) {
-    if (current !== context) return;
+    if (current !== context || !checkConnection()) return;
     if (context.pending) {
       context.refreshAgain = true;
       return;
@@ -472,7 +725,7 @@
     let result = await readSnapshot(context, true);
 
     // Paint existing prices before the next market request can block a row.
-    if (current === context && readContext()?.id === context.id && result) {
+    if (result && checkConnection() && current === context && readContext()?.id === context.id) {
       context.snapshot = result;
       context.readError = false;
       render(context);
@@ -481,7 +734,11 @@
       }
     }
     context.pending = false;
-    if (current !== context || readContext()?.id !== context.id) return;
+    if (current !== context || !checkConnection()) return;
+    if (readContext()?.id !== context.id) {
+      scan();
+      return;
+    }
 
     if (result) context.snapshot = result;
     context.readError = !result;
@@ -491,38 +748,41 @@
       void refresh(context);
       return;
     }
-    const wait = result ? Math.max(1000, result.refreshAt - Date.now()) : 15 * 60_000;
+    const now = Date.now();
+    const checkAt = Math.min(result?.refreshAt ?? now + 15 * 60_000, tradingDay(now).nextDay);
     refreshTimer = setTimeout(() => {
-      render(context);
-      void refresh(context);
-    }, wait);
+      if (current === context) scan(true);
+    }, Math.max(1000, checkAt - now));
   }
 
   async function updateLocale() {
     const next = uiLanguage(preferences.language, browserLanguage);
     if (next === language) return;
     if (!catalogReads.has(next)) {
-      catalogReads.set(next, chrome.runtime.sendMessage({
+      catalogReads.set(next, sendToWorker({
         type: 'warehouse-vwap:locale', pathname: location.pathname, language: next,
-      }).catch(() => null));
+      }));
     }
     const messages = await catalogReads.get(next);
     if (!messages) {
       catalogReads.delete(next);
       return;
     }
-    if (next !== uiLanguage(preferences.language, browserLanguage)) return;
+    if (!checkConnection() || next !== uiLanguage(preferences.language, browserLanguage)) return;
     language = next;
     text = translator(messages);
     if (current) render(current);
   }
 
   function scan(refreshNow = false) {
+    if (!checkConnection()) return;
     if (discountEditor?.open && discountEditor.dataset.path !== location.pathname) discountEditor.close();
     const context = readContext();
-    if (current?.incoming) {
-      const lines = new Set(context?.incoming?.rows.map(({ line }) => line));
-      for (const { line } of current.incoming.rows) {
+    const previousRows = current?.incoming?.rows ?? current?.detail?.rows;
+    if (previousRows) {
+      const nextRows = context?.incoming?.rows ?? context?.detail?.rows ?? [];
+      const lines = new Set(nextRows.map(({ line }) => line));
+      for (const { line } of previousRows) {
         if (!lines.has(line)) line.querySelector(`:scope > .${quoteClass}`)?.remove();
       }
     }
@@ -530,9 +790,7 @@
       if (current) {
         current = null;
         clearTimeout(refreshTimer);
-        overview?.remove();
-        overview = undefined;
-        document.querySelectorAll(`.${quoteClass}`).forEach(node => node.remove());
+        clearQuotes();
       }
       return;
     }
@@ -558,13 +816,23 @@
 
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin) return;
+    if (event.data?.type === 'scwv:native-auth') {
+      const { realm, companyId, playerId, observedAt, confirmed } = event.data;
+      void sendToWorker({ type: 'warehouse-vwap:auth', realm, companyId, playerId, observedAt, confirmed });
+      if (inventory && (inventory.playerId !== playerId || inventory.companyId !== companyId)) {
+        inventory = undefined;
+        void ready.then(() => { if (document.body) scan(); });
+      }
+      return;
+    }
     if (event.data?.type === 'scwv:native-inventory') {
       const { realm, products, companyId, playerId, observedAt } = event.data;
-      inventory = [0, 1, 2].includes(realm) && Array.isArray(products) ? { realm, products } : undefined;
+      inventory = [0, 1, 2].includes(realm) && Array.isArray(products)
+        ? { realm, products, companyId, playerId } : undefined;
       if (inventory) {
-        void chrome.runtime.sendMessage({
-          type: 'warehouse-vwap:inventory', ...inventory, companyId, playerId, observedAt,
-        }).catch(() => {});
+        void sendToWorker({
+          type: 'warehouse-vwap:inventory', ...inventory, observedAt,
+        });
       }
       void ready.then(() => { if (document.body) scan(); });
       return;
@@ -573,15 +841,22 @@
     const { resource, realm, quality, data, startedAt } = event.data;
     const pathname = location.pathname;
     if (Number(chartRoute.exec(pathname)?.[1]) !== resource) return;
-    void chrome.runtime.sendMessage({
+    void sendToWorker({
       type: 'warehouse-vwap:native-chart', pathname, resource, realm, quality, data, startedAt,
-    }).catch(() => {});
-  });
+    });
+  }, { signal: pageEvents.signal });
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.id !== chrome.runtime.id) return;
+    if (!checkConnection() || sender.id !== chrome.runtime.id) return;
     if (message?.type === 'warehouse-vwap:product') {
       reply({ resource: readContext()?.detail?.resource });
+      return;
+    }
+    if (message?.type === 'warehouse-vwap:incoming-targets') {
+      const context = readContext();
+      reply(context?.autoFetch && context.incoming
+        ? { realm: context.realm, products: context.products, contracts: context.incoming.targets }
+        : null);
       return;
     }
     if (message?.type === 'warehouse-vwap:refresh') {
@@ -589,14 +864,18 @@
       return;
     }
     if (message?.type !== 'warehouse-vwap:market') return;
-    const { realm, resource, operation, dispatchBy } = message;
+    const { realm, resource, operation, dispatchBy, incoming, workerTransport } = message;
     const context = readContext();
     const product = context?.products.find(product => product.resource === resource);
-    if (!context?.autoFetch || realm !== context.realm || !product ||
+    if (!context?.autoFetch || realm !== context.realm || !product || ((incoming || workerTransport) && !context.incoming) ||
         !Number.isFinite(dispatchBy) || Date.now() >= dispatchBy ||
         (operation?.stage !== 'token' && (operation?.stage !== 'chart' ||
           !product.qualities.includes(operation.quality) || typeof operation.token !== 'string'))) {
       reply({ skipped: true });
+      return;
+    }
+    if (workerTransport) {
+      reply({ ready: true });
       return;
     }
     readMarket(operation, { realm, resource }).then(reply, () => reply({ status: 0, issue: 'network' }));
@@ -608,7 +887,7 @@
     preferences = readPreferences(storedPreferences);
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
+    if (area !== 'local' || !checkConnection()) return;
     const previous = preferences;
     const settingsChanged = settingsKeys.filter(key => Object.hasOwn(changes, key));
     if (settingsChanged.length) {
@@ -621,39 +900,40 @@
       const { oldValue, newValue } = changes.quoteCache;
       return JSON.stringify(oldValue?.entries?.[key]) !== JSON.stringify(newValue?.entries?.[key]);
     }));
-    const now = Date.now();
     const slot = changes.nextRequestAt;
-    const slotReleased = current.autoFetch && slot?.oldValue > now && (slot.newValue ?? 0) <= now;
-    if (cacheChanged || slotReleased || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope) {
+    const slotChanged = current.autoFetch && slot && slot.oldValue !== slot.newValue;
+    if (cacheChanged || slotChanged || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope) {
       scan(true);
     } else if (settingsChanged.length) {
-      void updateLocale();
-      render(current);
+      scan();
     }
   });
 
   async function startWarehouse() {
     await ready;
+    if (!checkConnection()) return;
+    const options = { signal: pageEvents.signal };
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') scan(true);
-    });
-    window.addEventListener('pageshow', () => scan(true));
-    window.addEventListener('popstate', () => scan(true));
-    new MutationObserver(() => {
+    }, options);
+    window.addEventListener('pageshow', () => scan(true), options);
+    window.addEventListener('popstate', () => scan(true), options);
+    observer = new MutationObserver(() => {
       if (scanTimer || (!current && !routePattern.test(location.pathname))) return;
       scanTimer = setTimeout(() => {
         scanTimer = undefined;
         scan();
       }, 80);
-    }).observe(document.body, {
+    });
+    observer.observe(document.body, {
       childList: true,
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['href', 'src'],
+      attributeFilter: ['href', 'src', 'datetime'],
     });
     scan();
   }
   if (document.body) void startWarehouse();
-  else document.addEventListener('DOMContentLoaded', startWarehouse, { once: true });
+  else document.addEventListener('DOMContentLoaded', startWarehouse, { once: true, signal: pageEvents.signal });
 })();

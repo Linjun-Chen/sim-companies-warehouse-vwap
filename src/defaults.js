@@ -18,19 +18,30 @@ export function patchSettings(changes) {
     if (changes.display) settings.display = { ...quoteSettings?.display, ...changes.display };
     if (changes.quoteDays) delete settings.days;
     await chrome.storage.local.set({ quoteSettings: settings });
+    return settings;
   });
 }
 
 export function onSave(form, save) {
   const notice = form.querySelector('output');
-  form.addEventListener('input', () => setNotice(notice));
+  form.addEventListener('input', () => {
+    if (form.getAttribute('aria-busy') !== 'true') setNotice(notice);
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (form.getAttribute('aria-busy') === 'true') return;
+    const controls = [...form.elements].filter(control => 'disabled' in control && !control.disabled);
+    form.setAttribute('aria-busy', 'true');
+    for (const control of controls) control.disabled = true;
     try {
+      setNotice(notice, 'saving');
       await save(form.elements);
       setNotice(notice, 'saved');
     } catch {
       setNotice(notice, 'saveFailed');
+    } finally {
+      for (const control of controls) control.disabled = false;
+      form.removeAttribute('aria-busy');
     }
   });
 }
@@ -111,11 +122,15 @@ async function loadDefaults() {
 
 await loadDefaults();
 quoteDays.addEventListener('input', renderDates);
-onSave(form, () => {
+onSave(form, async () => {
   const changes = {};
   if (discount.value !== discount.defaultValue) changes.discount = discount.valueAsNumber;
   if (quoteDays.value !== savedQuoteDays) changes.quoteDays = quoteDays.value;
-  return patchSettings(changes);
+  const saved = await patchSettings(changes);
+  if (!saved) return;
+  if ('discount' in changes) discount.value = discount.defaultValue = String(saved.discount);
+  if ('quoteDays' in changes) quoteDays.value = savedQuoteDays = saved.quoteDays;
+  renderDates();
 });
 
 languageControl?.addEventListener('change', async () => {

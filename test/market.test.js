@@ -84,16 +84,81 @@ test('decodes official VWAP and volume for the two completed UTC dates', () => {
     daily(yesterday, '10.50321', '300').map(String),
     daily(yesterday + DAY_SECONDS, 999),
   );
-  assert.deepEqual(decodeDailySeries(points, yesterday), [[older, 100, 8], [yesterday, 300, 10.50321]]);
+  assert.deepEqual(decodeDailySeries(points, yesterday), {
+    series: [[older, 100, 8], [yesterday, 300, 10.50321]], invalidDates: new Set(), unknownDate: false,
+  });
 });
 
 test('distinguishes absent candles, zero volume and incompatible data', () => {
-  assert.deepEqual(decodeDailySeries(candles(), yesterday), []);
-  assert.deepEqual(decodeDailySeries(candles(daily(yesterday, null, 0)), yesterday), [[yesterday, 0, null]]);
-  assert.equal(decodeDailySeries(candles(daily(yesterday, null)), yesterday), null);
-  assert.equal(decodeDailySeries(candles(daily(yesterday * 1000 + 1, 8)), yesterday), null);
+  assert.deepEqual(decodeDailySeries(candles(), yesterday).series, []);
+  assert.deepEqual(decodeDailySeries(candles(daily(yesterday, null, 0)), yesterday).series, [[yesterday, 0, null]]);
+  const invalid = decodeDailySeries(candles(daily(yesterday, null), [yesterday - DAY_SECONDS]), yesterday);
+  assert.deepEqual(invalid.invalidDates, new Set([yesterday, yesterday - DAY_SECONDS]));
+  const unknown = decodeDailySeries(candles(daily(yesterday * 1000 + 1, 8)), yesterday);
+  assert.equal(unknown.unknownDate, true);
+  assert.equal(unknown.invalidDates.size, 0);
   assert.equal(decodeDailySeries({ ...candles(), interval: '1h' }, yesterday), null);
-  assert.equal(decodeDailySeries(candles(daily(yesterday, 8), daily(yesterday, 9)), yesterday), null);
+  const conflict = decodeDailySeries(candles(daily(yesterday, 8), daily(yesterday, 9), daily(yesterday, 8)), yesterday);
+  assert.deepEqual(conflict.series, []);
+  assert.deepEqual(conflict.invalidDates, new Set([yesterday]));
+});
+
+test('saves valid candles and retries only the damaged dates in a partial chart', async () => {
+  const { date, previousDate } = tradingDay(GAME_DAY);
+  const dates = [date, previousDate, '2026-11-22', '2026-11-21', '2026-11-20', '2026-11-19'];
+  const contracts = dates.map(date => ({ resource: 44, quality: 7, date }));
+  const older = yesterday - 3 * DAY_SECONDS;
+  const restored = [daily(yesterday - DAY_SECONDS, 1.8), daily(older - DAY_SECONDS, 1.7)];
+  const sim = scenario((_operation, count) => ({ status: 200, data: count === 1 ? candles(
+    daily(yesterday, 2.1), daily(yesterday, 2.1),
+    daily(yesterday - DAY_SECONDS, 1.8), daily(yesterday - DAY_SECONDS, 1.81),
+    daily(yesterday - 2 * DAY_SECONDS, 1.9), daily(older, null, 0),
+    daily(older - DAY_SECONDS, null),
+  ) : candles(daily(yesterday, 99), ...restored) }));
+  sim.session.values.chartToken = 'fixture';
+  const incoming = { realm: 0, resource: 44, qualities: [7], contracts };
+  const first = await sim.service(incoming);
+  assert.deepEqual(first.quotes.map(quote => quote.status), [
+    'price', 'unavailable', 'price', 'no-trades', 'unavailable', 'missing',
+  ]);
+  for (const index of [1, 4]) {
+    assert.equal(first.quotes[index].detail.issue, 'schema');
+    assert.equal(first.quotes[index].retryAt, GAME_DAY + 30 * 60_000);
+  }
+  assert.equal(first.quotes.at(-1).retryAt, undefined);
+  assert.deepEqual(Object.keys(sim.local.values.quoteCache.entries['0/44/7'].daily), [date]);
+
+  sim.advance(30 * 60_000 - 1);
+  const restarted = sim.restart();
+  assert.deepEqual((await restarted(incoming)).quotes, first.quotes);
+  assert.equal(sim.calls.length, 1);
+  sim.advance(1);
+  const repaired = await restarted(incoming);
+  assert.deepEqual(repaired.quotes.map(quote => quote.status), [
+    'price', 'price', 'price', 'no-trades', 'price', 'missing',
+  ]);
+  assert.deepEqual(repaired.quotes.map(quote => quote.vwap), [2.1, 1.8, 1.9, undefined, 1.7, undefined]);
+  assert.equal(sim.calls.length, 2);
+  sim.advance();
+  await restarted(incoming);
+  assert.equal(sim.calls.length, 2);
+});
+
+test('a native partial chart replaces an exhausted miss with a retryable schema error', async () => {
+  const { date, previousDate } = tradingDay(GAME_DAY);
+  const sim = scenario(() => assert.fail('Native chart observation must add zero requests'));
+  sim.local.values.quoteCache = { format: 6, date, entries: {
+    '0/16/5': { daily: {}, missing: { [date]: null } },
+  } };
+  const native = { realm: 0, resource: 16, quality: 5 };
+  assert.equal(await sim.service.rememberNative({ ...native, data: candles(
+    daily(yesterday, 8), daily(yesterday, 9), daily(yesterday - DAY_SECONDS, 7),
+  ) }), true);
+  const snapshot = await sim.restart()({ ...stock, qualities: [5], request: undefined, autoFetch: true });
+  assert.equal(snapshot.quotes[0].detail.issue, 'schema');
+  assert.equal(snapshot.quotes[0].retryAt, GAME_DAY + 30 * 60_000);
+  assert.equal(snapshot.quotes[1].date, previousDate);
+  assert.equal(snapshot.quotes[1].vwap, 7);
 });
 
 test('reuses exact native prices independently and stores each finished day once', async () => {
@@ -125,19 +190,78 @@ test('migrates older caches using candle dates and persists only two days', asyn
   for (const [format, entries] of [
     [2, { '0/16/5': price }],
     [3, { '0/16/5': series }],
-    [4, { '0/16/5': { saved: { ...series, date: '2026-11-23' } } }],
+    [4, { '0/16/5': { saved: { ...series, date: '2026-11-23',
+      series: [null, [yesterday, -10, 200], ...series.series] } } }],
   ]) {
     const sim = scenario(() => assert.fail('Cache migration must add zero requests'));
     sim.local.values.quoteCache = { date, format, entries };
     const restarted = sim.restart();
     await restarted.pruneCache();
     const persisted = sim.local.values.quoteCache;
-    assert.equal(persisted.format, 5);
+    assert.equal(persisted.format, 7);
     assert.deepEqual(Object.keys(persisted.entries['0/16/5'].daily), [date]);
     const [first, second] = quotesFor(await restarted({ ...stock, request: undefined }), 5);
     assert.equal(first.vwap, format === 2 ? 8.5 : 9);
     assert.equal(second.status, 'cache-only');
   }
+});
+
+test('repairs corrupt cache entries independently and still queues a new UTC day', async () => {
+  const { date, previousDate, nextDay } = tradingDay(GAME_DAY);
+  const priced = { status: 'price', vwap: 8.5, volume: 250 };
+  const sim = scenario(({ time }) => ({ status: 200, data: bothDays(tradingDay(time).timestamp, 9.5) }));
+  sim.local.values.quoteCache = { date, format: 6, entries: {
+    '0/16/5': null,
+    '0/16/6': {
+      daily: { [date]: priced, [previousDate]: { ...priced, volume: -1 }, 'invalid-date': priced },
+      failure: { status: 'queued', retryAt: 'invalid' },
+      missing: { [previousDate]: { retryAt: 12 } },
+    },
+    '0/16/7': {
+      daily: { [previousDate]: { status: 'no-trades', volume: 0 } },
+      failure: { status: 'unavailable', retryAt: Number.MAX_VALUE },
+    },
+    '1/16/6': { daily: { [date]: { ...priced, vwap: 11 } } },
+    'invalid-grade': { daily: { [date]: priced } },
+  } };
+  sim.local.values.nextRequestAt = Number.MAX_VALUE;
+  sim.session.values.chartToken = 'test-token';
+
+  await sim.service.pruneCache();
+  const { entries } = sim.local.values.quoteCache;
+  assert.deepEqual(Object.keys(entries), ['0/16/6', '0/16/7', '1/16/6']);
+  assert.deepEqual(Object.keys(entries['0/16/6'].daily), [date]);
+  assert.equal(entries['0/16/6'].failure, undefined);
+  assert.equal(entries['0/16/6'].missing, undefined);
+  assert.equal(entries['0/16/7'].failure, undefined);
+  const prior = await sim.service({ ...stock, request: undefined });
+  assert.equal(quotesFor(prior, 6)[0].vwap, 8.5);
+  assert.equal(quotesFor(prior, 7)[1].status, 'no-trades');
+  assert.equal(sim.calls.length, 0);
+
+  sim.advance(nextDay - GAME_DAY);
+  const refreshed = await sim.restart()({ ...stock, qualities: [6] });
+  assert.deepEqual(refreshed.quotes.map(quote => quote.vwap), [9.5, 8.5]);
+  const otherRealm = await sim.service({ ...stock, realm: 1, request: undefined });
+  assert.equal(quotesFor(otherRealm, 6)[1].vwap, 11);
+});
+
+test('six continuously failing grades cannot starve new daily prices for Q6 and Q7', async () => {
+  const sim = scenario(({ quality, time }) => quality < 6
+    ? { status: 503 }
+    : { status: 200, data: bothDays(tradingDay(time).timestamp, 8 + quality / 10) });
+  sim.session.values.chartToken = 'test-token';
+  const batch = { ...stock, qualities: [0, 1, 2, 3, 4, 5, 6, 7] };
+  let snapshot;
+  for (let slot = 0; slot < 20; slot += 1) {
+    snapshot = await sim.service(batch);
+    sim.advance();
+  }
+  assert.deepEqual(sim.calls.slice(0, 8).map(call => call.quality), batch.qualities);
+  assert.equal(quotesFor(snapshot, 6)[0].vwap, 8.6);
+  assert.equal(quotesFor(snapshot, 7)[0].vwap, 8.7);
+  assert.equal(sim.calls.filter(({ quality }) => quality >= 6).length, 2);
+  assert.equal(sim.calls.length, 20);
 });
 
 test('queues separate grades, shares the limit across tabs, and preserves it across worker restarts', async () => {
@@ -294,6 +418,94 @@ test('retries a missing yesterday and keeps the confirmed prior date unchanged',
   assert.equal(sim.calls.length, 2);
 });
 
+test('rechecks yesterday once when an older cache exhausted it before the late publication window', async () => {
+  const midnight = tradingDay(GAME_DAY).nextDay;
+  const { date, previousDate, nextDay } = tradingDay(midnight);
+  const lateCheck = midnight + 60 * 60_000;
+  const sim = scenario(() => ({ status: 200, data: candles() }));
+  sim.session.values.chartToken = 'fixture';
+  sim.local.values.quoteCache = { format: 6, date, entries: {
+    '0/16/5': { daily: {}, missing: { [date]: null, [previousDate]: null } },
+  } };
+  sim.advance(lateCheck - GAME_DAY - 1);
+
+  const q5 = { ...stock, qualities: [5] };
+  await sim.service.pruneCache();
+  const waiting = await sim.restart()(q5);
+  assert.deepEqual(waiting.quotes.map(quote => quote.retryAt), [lateCheck, undefined]);
+  assert.equal(sim.calls.length, 0);
+
+  sim.advance(1);
+  const exhausted = await sim.restart()(q5);
+  assert.equal(exhausted.refreshAt, nextDay);
+  assert.deepEqual(exhausted.quotes.map(quote => [quote.status, quote.retryAt]), [
+    ['missing', undefined], ['missing', undefined],
+  ]);
+  sim.advance(30 * 60_000);
+  assert.deepEqual(await sim.restart()(q5), exhausted);
+  assert.equal(sim.calls.length, 1);
+});
+
+test('uses the actual UTC day of dispatch when reserving a request across midnight', async t => {
+  const midnight = tradingDay(GAME_DAY).nextDay;
+  const day = tradingDay(midnight);
+  const sim = scenario(({ time }) => {
+    assert.equal(time, midnight);
+    return { status: 200, data: candles(daily(day.timestamp, 9.5), daily(day.timestamp + DAY_SECONDS, 99)) };
+  });
+  sim.session.values.chartToken = 'fixture';
+  sim.advance(midnight - GAME_DAY - 1);
+  const set = sim.local.set;
+  t.mock.method(sim.local, 'set', async changes => {
+    await set(changes);
+    if (changes.nextRequestAt === midnight + REQUEST_INTERVAL_MS + 4999) sim.advance(1);
+  });
+
+  const result = await sim.service({ ...stock, qualities: [5] });
+  assert.equal(result.date, day.date);
+  assert.equal(result.quotes[0].vwap, 9.5);
+  assert.deepEqual(Object.keys(sim.local.values.quoteCache.entries['0/16/5'].daily), [day.date]);
+  assert.equal(sim.local.values.nextRequestAt, midnight + REQUEST_INTERVAL_MS);
+});
+
+test('excludes a candle that was open when an automatic read started before midnight', async () => {
+  const midnight = tradingDay(GAME_DAY).nextDay;
+  const day = tradingDay(midnight);
+  const sim = scenario(({ time }) => {
+    assert.equal(time, midnight - 1);
+    sim.advance(1);
+    return { status: 200, data: candles(daily(day.timestamp - DAY_SECONDS, 8.5), daily(day.timestamp, 99)) };
+  });
+  sim.session.values.chartToken = 'fixture';
+  sim.advance(midnight - GAME_DAY - 1);
+
+  const result = await sim.service({ ...stock, qualities: [5] });
+  assert.equal(result.date, day.date);
+  assert.deepEqual(result.quotes.map(q => [q.status, q.vwap]), [['queued', undefined], ['price', 8.5]]);
+  assert.equal(result.refreshAt, midnight + REQUEST_INTERVAL_MS);
+});
+
+test('a transient error does not reset the retry count for an absent candle', async () => {
+  const sim = scenario((_call, count) => count === 2
+    ? { status: 503 }
+    : { status: 200, data: candles(daily(yesterday, 8.5)) });
+  sim.session.values.chartToken = 'fixture';
+  const q5 = { ...stock, qualities: [5] };
+  const first = await sim.service(q5);
+  assert.equal(first.quotes[1].status, 'missing');
+  sim.advance(first.refreshAt - GAME_DAY);
+  const failed = await sim.restart()(q5);
+  assert.equal(failed.quotes[1].status, 'unavailable');
+  sim.advance(failed.refreshAt - first.refreshAt);
+  const recovered = await sim.restart()(q5);
+  assert.equal(recovered.quotes[0].vwap, 8.5);
+  assert.equal(recovered.quotes[1].status, 'missing');
+  assert.equal(recovered.quotes[1].retryAt, undefined);
+  sim.advance(30 * 60_000);
+  await sim.restart()(q5);
+  assert.equal(sim.calls.length, 3);
+});
+
 test('a missing prior day gets one retry while yesterday remains available', async () => {
   const sim = scenario(() => ({ status: 200, data: candles() }));
   const q5 = { ...stock, qualities: [5] };
@@ -358,6 +570,35 @@ test('requests one fresh chart token after a 404 without retrying immediately', 
   assert.equal(sim.calls.length, 4);
 });
 
+test('a network error after token renewal does not renew again on the next chart 404', async () => {
+  const sim = scenario(({ stage }, count) => {
+    if (stage === 'token') return { status: 200, data: { token: 'renewed-token' } };
+    return count === 3 ? { status: 0, issue: 'network' } : { status: 404 };
+  });
+  sim.session.values.chartToken = 'old-token';
+  const q5 = { ...stock, qualities: [5] };
+  const first = await sim.service(q5);
+  assert.equal(first.quotes[0].status, 'queued');
+  sim.advance();
+  await sim.service(q5);
+  sim.advance();
+  const failed = await sim.service(q5);
+  assert.equal(failed.quotes[0].detail.issue, 'network');
+  sim.advance(failed.quotes[0].retryAt - sim.calls.at(-1).time);
+
+  const restarted = sim.restart();
+  const unavailable = await restarted(q5);
+  assert.equal(unavailable.quotes[0].status, 'unavailable');
+  assert.equal(unavailable.quotes[0].detail.httpStatus, 404);
+  assert.equal(unavailable.quotes[0].retryAt, undefined);
+  assert.equal(sim.session.values.chartToken, 'renewed-token');
+  sim.advance();
+  await restarted(q5);
+  assert.deepEqual(sim.calls.map(({ stage, token }) => [stage, token]), [
+    ['chart', 'old-token'], ['token', undefined], ['chart', 'renewed-token'], ['chart', 'renewed-token'],
+  ]);
+});
+
 test('reports chart authentication and respects Retry-After globally', async () => {
   const denied = scenario(() => ({ status: 403 }));
   const status = await denied.service(stock);
@@ -373,6 +614,10 @@ test('reports chart authentication and respects Retry-After globally', async () 
   limited.advance(2_399_999);
   await limited.service({ ...stock, resource: 4 });
   assert.equal(limited.calls.length, 1);
+
+  const invalidHeader = scenario(() => ({ status: 429, retryAfter: '99999999999999999999' }));
+  await invalidHeader.service(stock);
+  assert.equal(invalidHeader.local.values.nextRequestAt, GAME_DAY + REQUEST_INTERVAL_MS);
 });
 
 test('distinguishes the game login redirect and malformed chart data', async () => {
@@ -397,4 +642,184 @@ test('a stale warehouse page skips dispatch and releases its reservation', async
   await sim.service({ ...stock, resource: 17 });
   assert.equal(sim.session.values.chartToken, 'market-token');
   assert.equal(sim.local.values.nextRequestAt, GAME_DAY + REQUEST_INTERVAL_MS);
+});
+
+test('incoming quotes use the exact closed day, share one chart and keep only two UTC days on disk', async () => {
+  const { date, previousDate, nextDay } = tradingDay(GAME_DAY);
+  const sent = '2026-11-17';
+  const timestamp = Date.parse(`${sent}T00:00:00Z`) / 1000;
+  const targets = ['2026-11-25', sent, '2026-11-16', '2026-11-15'].map(date =>
+    ({ resource: 44, quality: 7, date }));
+  const sim = scenario(() => ({ status: 200, data: candles(
+    daily(yesterday + DAY_SECONDS, 50), daily(yesterday, 1.7), daily(yesterday - DAY_SECONDS, 1.6),
+    daily(timestamp, 1.78125), daily(timestamp - DAY_SECONDS, null, 0),
+  ) }));
+  sim.session.values.chartToken = 'test-token';
+  const incoming = { realm: 0, resource: 44, qualities: [7], contracts: targets };
+  const result = await sim.service(incoming);
+  assert.deepEqual(result.quotes.map(({ date, status, vwap }) => [date, status, vwap]), [
+    ['2026-11-25', 'await-close', undefined],
+    [sent, 'price', 1.78125],
+    ['2026-11-16', 'no-trades', undefined],
+    ['2026-11-15', 'missing', undefined],
+  ]);
+  assert.equal(result.refreshAt, nextDay);
+  assert.equal(sim.calls.length, 1);
+  assert.deepEqual(Object.keys(sim.local.values.quoteCache.entries['0/44/7'].daily).sort(), [previousDate, date]);
+
+  sim.advance();
+  const reopened = sim.restart();
+  assert.equal((await reopened(incoming)).quotes[1].vwap, 1.78125);
+  assert.equal(sim.calls.length, 1);
+  const otherRealm = await reopened({ ...incoming, realm: 1, request: undefined });
+  assert.equal(otherRealm.quotes[1].vwap, undefined);
+
+  sim.advance(DAY_MS * 2);
+  await reopened.pruneCache();
+  assert.deepEqual(sim.local.values.quoteCache.entries, {});
+  assert.equal((await reopened({ ...incoming, request: undefined })).quotes[1].vwap, 1.78125);
+  await sim.session.remove('contractCharts');
+  assert.equal((await reopened({ ...incoming, request: undefined })).quotes[1].vwap, undefined);
+});
+
+test('short chart responses keep confirmed contract dates and unknown dates still queue', async () => {
+  const contract = { resource: 44, quality: 7, date: '2026-11-17' };
+  const older = { ...contract, date: '2026-11-16' };
+  const absent = { ...contract, date: '2026-11-15' };
+  const sim = scenario(() => ({ status: 200, data: candles(daily(Date.parse(older.date) / 1000, 1.615)) }));
+  sim.session.values.chartToken = 'test-token';
+  const context = { realm: 0, resource: 44, qualities: [7], contracts: [contract, older, absent] };
+  await sim.service.rememberNative({ ...contract, realm: 0, data: candles(
+    daily(Date.parse(contract.date) / 1000, 1.78125),
+  ) });
+  await sim.service.rememberNative({ ...contract, realm: 0, data: bothDays(yesterday, 1.7) });
+  const cached = await sim.service({ ...context, request: undefined });
+  assert.deepEqual(cached.quotes.map(quote => quote.status), ['price', 'cache-only', 'cache-only']);
+  assert.equal(cached.quotes[0].source, 'native');
+  const refreshed = await sim.service(context);
+  assert.equal(sim.calls.length, 1);
+  assert.equal(sim.calls[0].quality, 7);
+  assert.deepEqual(refreshed.quotes.map(quote => quote.vwap), [1.78125, 1.615, undefined]);
+  assert.equal(refreshed.quotes[1].source, 'automatic');
+  assert.equal(refreshed.quotes[2].status, 'missing');
+  assert.equal(sim.local.values.quoteCache.entries['0/44/7'].daily[tradingDay(GAME_DAY).date].vwap, 1.7);
+});
+
+test('a contract can retain the oldest match in a 366-day chart across later merges', async () => {
+  const { isoDate } = globalThis.scwvDates;
+  const points = Array.from({ length: 366 }, (_, index) => daily(yesterday - index * DAY_SECONDS, 1.8));
+  const oldTimestamp = points.at(-1)[0];
+  points[365] = daily(oldTimestamp, 1.78125);
+  const contract = { resource: 44, quality: 7, date: isoDate(oldTimestamp) };
+  const context = { realm: 0, resource: 44, qualities: [7], contracts: [contract] };
+  const sim = scenario(() => ({ status: 200, data: candles(...points) }));
+  sim.session.values.chartToken = 'fixture';
+  assert.equal((await sim.service(context)).quotes[0].vwap, 1.78125);
+  const chart = () => sim.session.values.contractCharts['0/44/7'];
+  assert.equal(Object.keys(chart().points).length, 365);
+  assert.deepEqual(chart().pinned, [contract.date]);
+  assert.equal(Object.keys(sim.local.values.quoteCache.entries['0/44/7'].daily).length, 2);
+
+  sim.advance(DAY_MS);
+  const service = sim.restart();
+  await service.rememberNative({ ...contract, realm: 0, data: candles(
+    daily(yesterday + DAY_SECONDS, 1.9), ...points.slice(0, 365),
+  ) });
+  await service.rememberNative({ ...contract, realm: 0, data: candles(daily(yesterday + DAY_SECONDS, 1.9)) });
+  assert.equal((await service(context)).quotes[0].vwap, 1.78125);
+  assert.equal(Object.keys(chart().points).length, 365);
+  assert.equal(sim.calls.length, 1);
+});
+
+test('a cached contract match survives a newer chart without another request', async () => {
+  const points = Array.from({ length: 365 }, (_, index) => daily(yesterday - index * DAY_SECONDS, 1.8));
+  const contract = { resource: 44, quality: 7, date: globalThis.scwvDates.isoDate(points.at(-1)[0]) };
+  const context = { realm: 0, resource: 44, qualities: [7], contracts: [contract], request: undefined };
+  const sim = scenario(() => assert.fail('The quote should come from the cache'));
+  await sim.service.rememberNative({ ...contract, realm: 0, data: candles(...points) });
+  assert.equal((await sim.service(context)).quotes[0].vwap, 1.8);
+
+  sim.advance(DAY_MS);
+  await sim.service.rememberNative({ ...contract, realm: 0, data: candles(
+    daily(yesterday + DAY_SECONDS, 1.9), ...points,
+  ) });
+  const reopened = sim.restart();
+  assert.equal((await reopened(context)).quotes[0].vwap, 1.8);
+  assert.equal(sim.calls.length, 0);
+});
+
+test('one failed storage write cannot shorten the server cooldown across a restart', async () => {
+  const sim = scenario(() => ({ status: 429, retryAfter: '3600' }));
+  const { set } = sim.local;
+  let failOnce = true;
+  sim.local.set = async changes => {
+    if (changes.nextRequestAt === GAME_DAY + 3_600_000 && failOnce) {
+      failOnce = false;
+      throw new Error('Local storage temporarily unavailable');
+    }
+    await set(changes);
+  };
+  sim.session.values.chartToken = 'fixture';
+  const first = await sim.service(stock);
+  assert.equal(first.quotes[0].status, 'rate-limited');
+  assert.equal(sim.local.values.nextRequestAt, GAME_DAY + 3_600_000);
+  sim.advance();
+  await sim.restart()({ ...stock, realm: 1 });
+  assert.equal(sim.calls.length, 1);
+});
+
+test('a failed contract chart cache write still saves the warehouse quotes', async () => {
+  const sim = scenario(() => ({ status: 200, data: bothDays(yesterday, 8.5) }));
+  const { set } = sim.session;
+  sim.session.set = async changes => {
+    if (changes.contractCharts) throw new Error('Session quota exceeded');
+    await set(changes);
+  };
+  sim.session.values.chartToken = 'test-token';
+  const q5 = { ...stock, qualities: [5] };
+  const first = await sim.service(q5);
+  assert.deepEqual(quotesFor(first, 5).map(quote => quote.vwap), [8.5, 7.5]);
+  const cache = await sim.restart()({ ...q5, request: undefined });
+  assert.deepEqual(cache.quotes, first.quotes);
+  assert.equal(sim.calls.length, 1);
+});
+
+test('contract transport recovery reserves the next request and honors a server backoff', async () => {
+  const sim = scenario(() => ({ status: 0, issue: 'timeout' }));
+  const incoming = {
+    ...stock, contracts: [{ date: '2026-11-17', resource: 16, quality: 7 }],
+  };
+  let recovered = 0;
+  incoming.recover = operation => {
+    recovered += 1;
+    assert.equal(operation.stage, 'token');
+    return { status: 429, retryAfter: '2400' };
+  };
+  const first = await sim.service(incoming);
+  assert.equal(first.quotes[0].detail.issue, 'timeout');
+  assert.equal(first.refreshAt, GAME_DAY + REQUEST_INTERVAL_MS);
+  sim.advance(REQUEST_INTERVAL_MS - 1);
+  await sim.service(incoming);
+  assert.equal(recovered, 0);
+  sim.advance(1);
+  const limited = await sim.restart()(incoming);
+  assert.equal(limited.quotes[0].status, 'rate-limited');
+  assert.equal(limited.refreshAt, GAME_DAY + REQUEST_INTERVAL_MS + 2_400_000);
+  await sim.service(stock);
+  assert.equal(recovered, 1);
+  assert.equal(sim.calls.length, 1);
+});
+
+test('an unsuccessful background fallback restores the longer cooldown', async () => {
+  const sim = scenario(() => ({ status: 200, issue: 'network' }));
+  sim.session.values.chartToken = 'test-token';
+  const incoming = { ...stock, contracts: [{ date: '2026-11-17', resource: 16, quality: 7 }],
+    recover: () => ({ status: 401 }) };
+  await sim.service(incoming);
+  sim.advance();
+  const failed = await sim.service(incoming);
+  assert.equal(failed.quotes[0].detail.issue, 'network');
+  assert.equal(failed.quotes[0].detail.fallback, 'sign-in');
+  assert.equal(failed.refreshAt, GAME_DAY + REQUEST_INTERVAL_MS + 30 * 60_000);
+  assert.equal(sim.calls.length, 1);
 });

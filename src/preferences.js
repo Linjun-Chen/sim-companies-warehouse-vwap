@@ -22,6 +22,7 @@
       quoteDays: readQuoteDays(settings) ?? 'yesterday',
       autoFetch: settings.autoFetch !== false,
       scope: settings.scope === 'detail' ? 'detail' : 'stock',
+      refreshFormerStock: settings.refreshFormerStock !== false,
       theme: ['light', 'dark'].includes(settings.theme) ? settings.theme : 'system',
       language: settings.language ?? 'auto',
       display: {

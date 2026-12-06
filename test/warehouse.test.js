@@ -722,11 +722,19 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.deepEqual(sandDates.map(({ date }) => date).sort(), [previousDate, date, '2026-11-29']);
   assert.match(quote('sand-q7').textContent, /发出日 VWAP \$1\.800.*比市价低 5%（9\.5 折）.*我的参考价 \$1\.620 10%/);
   assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.date), [date, date, previousDate, date]);
-  assert.match(dayRows('sand-q7')[1].textContent, /昨日 VWAP \$1\.800.*折后 \$1\.620/);
+  assert.deepEqual(dayRows('sand-q7').map(row => row.querySelector('.scwv-quote-period').textContent.trim()),
+    ['发出日', '昨天', '前天', '今日参考价']);
+  assert.match(dayRows('sand-q7')[1].textContent, /昨天 VWAP \$1\.800.*折后 \$1\.620/);
   assert.match(dayRows('sand-q7')[2].textContent, /前天 VWAP \$1\.500.*折后 \$1\.350/);
+  assert.deepEqual(dayRows('sand-q7').map(row => row.querySelector('.scwv-quote-date').textContent),
+    [`${date} UTC`, `${date} UTC`, `${previousDate} UTC`, `${date} UTC`]);
+  const sentActions = dayRows('sand-q7')[0].querySelector('.scwv-price-controls');
+  assert.deepEqual(Array.from(sentActions.children, control => control.textContent), ['$1.620', '10%']);
   assert.match(today('sand-q7').textContent, /今日参考价 \$1\.620.*下调 10%.*合同价比今日参考价高 5\.56%/);
   assert.equal(dayRows('sent-today')[0].dataset.state, 'await-close');
   assert.equal(dayRows('sent-today')[0].dataset.date, '2026-11-29');
+  assert.equal(dayRows('sent-today')[0].querySelector('.scwv-discount-trigger').textContent, '10%');
+  assert.equal(quote('sent-today').querySelectorAll('.scwv-discount-trigger').length, 1);
   assert.match(today('sent-today').textContent, /今日参考价 \$1\.620/);
   assert.match(quote('another-q7').textContent, /发出日 VWAP \$1\.500.*比市价高 14%.*我的参考价 \$1\.350/);
   assert.equal(quote('another-q7').querySelector('.scwv-daily-quote').dataset.date, previousDate);
@@ -750,10 +758,12 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.equal(window.document.querySelector('#sand-q7 > div:nth-child(2) button').textContent, 'ACCEPT');
 
   const oldValue = structuredClone(local.quoteCache);
+  quote('silicon-q5').querySelector('.scwv-discount-trigger').focus();
   entries['0/16/5'] = { daily: { [date]: price(8.5) } };
   storageChanged({ quoteCache: { oldValue, newValue: local.quoteCache } }, 'local');
   await settle();
   assert.match(quote('silicon-q5').textContent, /发出日 VWAP \$8\.500/);
+  assert.equal(window.document.activeElement, quote('silicon-q5').querySelector('.scwv-discount-trigger'));
   assert.equal(quote('silicon-q5').querySelector('a').getAttribute('href'), '/market/resource/16/chart/?realm=0&quality=5');
 
   function updateGrade(rule) {

@@ -271,7 +271,7 @@
     return priceFormats.get(key).format(amount);
   }
 
-  function discountedPart(label, amount) {
+  function discountedPart(label, amount, edit) {
     const part = document.createElement('span');
     part.className = 'scwv-discounted-price';
     const button = document.createElement('button');
@@ -303,7 +303,15 @@
       status.textContent = text(message);
       timer = setTimeout(() => { status.textContent = ''; }, 2000);
     });
-    part.append(`${label} `, button, status);
+    const actions = quoteGroup('scwv-price-controls');
+    actions.append(button);
+    if (edit) actions.append(' ', edit);
+    if (label) {
+      const caption = quoteGroup('scwv-price-label');
+      caption.textContent = `${label} `;
+      part.append(caption);
+    }
+    part.append(actions, status);
     return part;
   }
 
@@ -500,9 +508,19 @@
 
   function quoteDate(date) {
     const stamp = document.createElement('small');
+    stamp.className = 'scwv-quote-date';
     stamp.dir = 'ltr';
     stamp.textContent = `${date} UTC`;
     return stamp;
+  }
+
+  function appendContractQuote(row, label, prices, meta) {
+    const period = quoteGroup('scwv-quote-period');
+    period.textContent = `${text(label)} `;
+    const values = quoteGroup('scwv-contract-values');
+    values.append(prices);
+    if (meta.childElementCount) values.append(meta);
+    row.append(period, values);
   }
 
   function todayReference(context, date, quote, discount, offer) {
@@ -520,20 +538,17 @@
       comparison.textContent = referenceComparison(offer, Number(priceText(reference, true)));
       const reduction = document.createElement('small');
       reduction.textContent = text('discountApplied', discount);
-      prices.append(discountedPart(text('contractTodayReference'), reference), reduction, comparison);
+      prices.append(discountedPart(null, reference), reduction, comparison);
     } else {
       const status = document.createElement('span');
       status.className = 'scwv-status';
       const message = context.readError ? text('worker') : quoteStatus(quote, context.snapshot?.stage, text);
-      status.textContent = `${text('contractTodayReference')} · ${message}`;
+      status.textContent = message;
       prices.append(status);
     }
-    row.append(prices);
-    if (preferences.display.date) {
-      const meta = quoteGroup('scwv-quote-meta');
-      meta.append(quoteDate(date));
-      row.append(meta);
-    }
+    const meta = quoteGroup('scwv-quote-meta');
+    if (preferences.display.date) meta.append(quoteDate(date));
+    appendContractQuote(row, 'contractTodayReference', prices, meta);
     return row;
   }
 
@@ -625,7 +640,7 @@
       const days = dates.map(({ date, label }) =>
         ({ date, label, quote: date > day.date && context.realm !== 2 ? { status: 'await-close' }
           : quotes.get(`${resource}/${quality}/${date}`) }));
-      const editIndex = Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
+      const editIndex = context.incoming ? 0 : Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
       const retryNoticeIndex = days.findIndex(({ quote }) => quote &&
         !['price', 'no-trades', 'unsupported', 'sign-in', 'await-close'].includes(quote.status));
       let pill = line.querySelector(`:scope > .${quoteClass}`);
@@ -654,7 +669,10 @@
         const meta = quoteGroup('scwv-quote-meta');
 
         if (quote?.status === 'price') {
-          if (display.vwap) prices.append(textPart(text(`${label}Vwap`), priceText(quote.vwap)));
+          if (display.vwap) {
+            const caption = context.incoming ? 'VWAP' : text(`${label}Vwap`);
+            prices.append(textPart(caption, priceText(quote.vwap)));
+          }
           if (sent) {
             const comparison = quoteGroup('scwv-comparison');
             comparison.textContent = contractComparison(offer, quote.vwap);
@@ -662,10 +680,8 @@
           }
           if (display.discounted) {
             const caption = sent ? text('contractReference')
-              : display.vwap ? text('discounted') : `${text(label)} · ${text('discounted')}`;
-            const price = discountedPart(caption, quote.vwap * (1 - discount / 100));
-            if (edit) price.append(' ', edit);
-            prices.append(price);
+              : display.vwap || context.incoming ? text('discounted') : `${text(label)} · ${text('discounted')}`;
+            prices.append(discountedPart(caption, quote.vwap * (1 - discount / 100), edit));
           }
           title.push(text(quote.source === 'native' ? 'nativeSource' : 'officialSource'), text('discountApplied', discount));
         } else {
@@ -673,23 +689,30 @@
           status.className = 'scwv-status';
           const message = context.readError && quote?.status !== 'await-close'
             ? text('worker') : quoteStatus(quote, snapshot?.stage, text);
-          status.textContent = date ? `${text(label)} · ${message}` : text('contractDateUnknown');
+          status.textContent = date ? message : text('contractDateUnknown');
+          if (date && !context.incoming) status.prepend(`${text(label)} · `);
           prices.append(status);
-          if (edit) prices.append(edit);
+          if (edit) (context.incoming ? meta : prices).append(edit);
           if (quote?.detail?.stage === 'token') title.push(text('chartToken'));
           if (quote?.status === 'forbidden') title.push(text('chartAccess'));
           const fallback = statuses[quote?.detail?.fallback];
           if (fallback) status.append(` · ${text('backgroundResult', text(fallback))}`);
         }
-        if (date && display.date) meta.append(quoteDate(date));
+        const stamp = date && display.date ? quoteDate(date) : null;
+        if (stamp && !context.incoming) meta.append(stamp);
         if (index === retryNoticeIndex && quote.retryAt > Date.now()) {
           const nextRead = document.createElement('small');
           nextRead.textContent = text('nextRead', timeText(quote.retryAt));
           meta.append(nextRead);
         }
         if (index === 0 && showChart) meta.append(chartLink({ realm: context.realm, resource }, quality, text));
-        daily.append(prices);
-        if (meta.childElementCount) daily.append(meta);
+        if (context.incoming) {
+          if (stamp) meta.append(stamp);
+          appendContractQuote(daily, label, prices, meta);
+        } else {
+          daily.append(prices);
+          if (meta.childElementCount) daily.append(meta);
+        }
         daily.title = title.join(' · ');
         return daily;
       });

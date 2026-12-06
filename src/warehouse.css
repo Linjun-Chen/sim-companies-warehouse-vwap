@@ -33,6 +33,24 @@
   overflow-wrap: anywhere;
 }
 
+.scwv-discounted-price,
+.scwv-price-controls {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  row-gap: 0.15em;
+}
+
+.scwv-price-controls {
+  max-inline-size: 100%;
+  column-gap: 0.34em;
+}
+
+.scwv-price-label {
+  margin-inline-end: 0.34em;
+}
+
 .scwv-market-price b,
 .scwv-copy-price,
 .scwv-discount-trigger,
@@ -222,19 +240,66 @@
 }
 
 .scwv-quote.scwv-contract-quote {
+  --scwv-period-width: min(28%, 9em);
   display: flex;
-  inline-size: fit-content;
+  inline-size: min(100%, 58em);
+  gap: 0.08em;
   margin-inline-start: 0;
+  padding-inline-start: 0.44em;
+}
+
+.scwv-contract-quote:lang(zh),
+.scwv-contract-quote:lang(ja) {
+  --scwv-period-width: min(29%, 5.5em);
+}
+
+.scwv-contract-quote .scwv-daily-quote {
+  display: grid;
+  grid-template-columns: var(--scwv-period-width) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 0.16em 0.45em;
+}
+
+.scwv-quote-period {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scwv-contract-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.12em 0.8em;
+  min-inline-size: 0;
+}
+
+.scwv-contract-values .scwv-prices {
+  column-gap: 0.72em;
+}
+
+.scwv-contract-values .scwv-quote-meta {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+}
+
+.scwv-contract-quote .scwv-quote-date {
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.scwv-contract-quote .scwv-status,
+.scwv-contract-quote .scwv-price-label {
+  color: color-mix(in srgb, currentColor 86%, transparent);
 }
 
 .scwv-sent-quote {
   border-block-end: 1px solid var(--scwv-divider);
-  padding-block-end: 0.26em;
 }
 
 .scwv-today-reference {
   margin-block-start: 0.14em;
-  padding: 0.22em 0.42em;
   border-radius: 0.22em;
   background: var(--scwv-highlight);
 }
@@ -260,6 +325,18 @@
   margin-block-end: 0.25em;
 }
 
+@media (max-width: 800px) {
+  .scwv-contract-quote .scwv-daily-quote {
+    display: flex;
+    gap: 0.1em 0.5em;
+  }
+
+  .scwv-contract-values,
+  .scwv-contract-values .scwv-prices {
+    display: contents;
+  }
+}
+
 @media (max-width: 620px) {
   .scwv-quote {
     display: flex;
@@ -270,5 +347,9 @@
 
   .scwv-quote-meta {
     flex-basis: 100%;
+  }
+
+  .scwv-contract-values .scwv-quote-meta {
+    flex-basis: auto;
   }
 }

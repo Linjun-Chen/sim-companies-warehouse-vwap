@@ -123,5 +123,6 @@
   "scopeStock": {"message":"倉庫全体（バックグラウンド）"},
   "scopeDetail": {"message":"開いている商品のみ"},
   "showOverview": {"message":"倉庫一覧に価格を表示"},
-  "localizedNumbers": {"message":"選択した言語の数値形式を使う"}
+  "localizedNumbers": {"message":"選択した言語の数値形式を使う"},
+  "priorReference": {"message":"一昨日の参考価格"}
 }

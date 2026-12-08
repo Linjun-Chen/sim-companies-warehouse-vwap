@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Tüm depo (arka planda)"},
   "scopeDetail": {"message":"Yalnızca açık ürün"},
   "showOverview": {"message":"Depo özetinde fiyatları göster"},
-  "localizedNumbers": {"message":"Seçili dilin sayı biçimini kullan"}
+  "localizedNumbers": {"message":"Seçili dilin sayı biçimini kullan"},
+  "priorReference": {"message":"Dünden önceki günün referans fiyatı"}
 }

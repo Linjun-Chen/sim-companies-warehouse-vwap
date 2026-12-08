@@ -123,5 +123,6 @@
   "scopeStock": {"message":"全仓库（后台更新）"},
   "scopeDetail": {"message":"只读打开的商品"},
   "showOverview": {"message":"在仓库总览显示报价"},
-  "localizedNumbers": {"message":"使用所选语言的数字格式"}
+  "localizedNumbers": {"message":"使用所选语言的数字格式"},
+  "priorReference": {"message":"前天参考价"}
 }

@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Todo o estoque (em segundo plano)"},
   "scopeDetail": {"message":"Somente o produto aberto"},
   "showOverview": {"message":"Mostrar preços na visão geral do estoque"},
-  "localizedNumbers": {"message":"Usar o formato numérico do idioma selecionado"}
+  "localizedNumbers": {"message":"Usar o formato numérico do idioma selecionado"},
+  "priorReference": {"message":"Referência de anteontem"}
 }

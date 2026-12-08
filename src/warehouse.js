@@ -458,9 +458,14 @@
     dialog.addEventListener('click', checkConnection);
     dialog.addEventListener('keydown', checkConnection);
     dialog.addEventListener('close', () => {
+      const focused = document.activeElement;
+      const restoreFocus = focused === document.body || dialog.contains(focused);
       dialog.remove();
-      if (discountEditor === dialog) discountEditor = undefined;
-      if (dialog.dataset.path === location.pathname) line.querySelector('.scwv-discount-trigger')?.focus();
+      if (discountEditor !== dialog) return;
+      discountEditor = undefined;
+      if (restoreFocus && dialog.dataset.path === location.pathname) {
+        line.querySelector('.scwv-discount-trigger')?.focus({ preventScroll: true });
+      }
     });
     dialog.append(title, form);
     document.body.append(dialog);

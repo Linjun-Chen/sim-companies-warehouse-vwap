@@ -675,6 +675,8 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   </main>`, { url: `https://www.simcompanies.com${incomingRoute}`, runScripts: 'outside-only' });
   t.after(() => window.close());
   window.Date.now = () => now;
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 
   const price = vwap => ({ status: 'price', vwap, volume: 100, source: 'native' });
   const entries = {
@@ -745,6 +747,14 @@ test('incoming offers show cached quotes for their own realm, product, and grade
     [`${date} UTC`, `${date} UTC`, `${previousDate} UTC`, `${date} UTC`]);
   assert.equal(summary('sand-q7').querySelector('.scwv-copy-price').textContent, '$1.620');
   assert.equal(summary('sand-q7').querySelector('.scwv-discount-trigger').textContent, '10%');
+  summary('sand-q7').querySelector('.scwv-discount-trigger').click();
+  const editor = window.document.querySelector('.scwv-discount-editor');
+  assert.equal(editor.open, true);
+  editor.close();
+  toggle('sand-q7').focus();
+  editor.dispatchEvent(new window.Event('close'));
+  assert.equal(editor.isConnected, false);
+  assert.equal(window.document.activeElement, toggle('sand-q7'));
   assert.match(today('sand-q7').textContent, /今日参考价 \$1\.620.*下调 10%.*合同价比今日参考价高 5\.56%/);
   assert.equal(dayRows('sent-today')[0].dataset.state, 'await-close');
   assert.equal(dayRows('sent-today')[0].dataset.date, '2026-11-29');

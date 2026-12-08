@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Cały magazyn (w tle)"},
   "scopeDetail": {"message":"Tylko otwarty produkt"},
   "showOverview": {"message":"Pokazuj ceny w przeglądzie magazynu"},
-  "localizedNumbers": {"message":"Używaj formatu liczb wybranego języka"}
+  "localizedNumbers": {"message":"Używaj formatu liczb wybranego języka"},
+  "priorReference": {"message":"Cena referencyjna sprzed dwóch dni"}
 }

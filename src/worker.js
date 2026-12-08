@@ -164,6 +164,8 @@ async function refreshQuoteQueue(page) {
 
 async function retryBackground() {
   try {
+    const alarm = await chrome.alarms.get(workAlarm).catch(() => undefined);
+    if (alarm?.scheduledTime > Date.now()) return;
     await chrome.alarms.create(workAlarm, { when: Date.now() + REQUEST_INTERVAL_MS });
   } catch {
     // If Chrome rejected setting the alarm, recover on the next wake or midnight.
@@ -177,13 +179,25 @@ function enqueueUpdate(operation) {
   return result;
 }
 
+async function updateBackgroundQuotes(observation) {
+  if (observation) {
+    const remember = observation.type === 'warehouse-vwap:auth' ? rememberLogin : rememberInventory;
+    await remember(observation).catch(() => remember(observation));
+  } else {
+    await pruneCache();
+  }
+  await refreshQuoteQueue();
+}
+
 function refreshBackground(observation) {
   void enqueueUpdate(async () => {
-    await scheduleMidnight();
-    if (observation?.type === 'warehouse-vwap:auth') await rememberLogin(observation);
-    if (observation?.type === 'warehouse-vwap:inventory') await rememberInventory(observation);
-    if (!observation) await pruneCache();
-    await refreshQuoteQueue();
+    // A scheduler write must not discard a confirmed account or inventory observation.
+    const results = await Promise.allSettled([
+      scheduleMidnight().catch(scheduleMidnight),
+      updateBackgroundQuotes(observation),
+    ]);
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
   });
   return backgroundUpdate;
 }

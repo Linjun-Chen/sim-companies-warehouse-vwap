@@ -123,5 +123,6 @@
   "scopeStock": {"message":"المستودع بالكامل (في الخلفية)"},
   "scopeDetail": {"message":"المنتج المفتوح فقط"},
   "showOverview": {"message":"عرض الأسعار في نظرة عامة على المستودع"},
-  "localizedNumbers": {"message":"استخدام تنسيق الأرقام للغة المختارة"}
+  "localizedNumbers": {"message":"استخدام تنسيق الأرقام للغة المختارة"},
+  "priorReference": {"message":"سعر مرجعي من أول أمس"}
 }

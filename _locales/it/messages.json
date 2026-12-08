@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Intero magazzino (in background)"},
   "scopeDetail": {"message":"Solo il prodotto aperto"},
   "showOverview": {"message":"Mostra i prezzi nella panoramica del magazzino"},
-  "localizedNumbers": {"message":"Usa il formato dei numeri della lingua scelta"}
+  "localizedNumbers": {"message":"Usa il formato dei numeri della lingua scelta"},
+  "priorReference": {"message":"Prezzo di riferimento dell’altro ieri"}
 }

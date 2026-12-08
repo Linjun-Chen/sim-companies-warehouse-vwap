@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Весь склад (в фоне)"},
   "scopeDetail": {"message":"Только открытый товар"},
   "showOverview": {"message":"Показывать цены в обзоре склада"},
-  "localizedNumbers": {"message":"Использовать формат чисел выбранного языка"}
+  "localizedNumbers": {"message":"Использовать формат чисел выбранного языка"},
+  "priorReference": {"message":"Ориентир по цене позавчера"}
 }

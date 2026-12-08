@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Gesamtes Lager (im Hintergrund)"},
   "scopeDetail": {"message":"Nur geöffnetes Produkt"},
   "showOverview": {"message":"Preise in der Lagerübersicht anzeigen"},
-  "localizedNumbers": {"message":"Zahlenformat der gewählten Sprache verwenden"}
+  "localizedNumbers": {"message":"Zahlenformat der gewählten Sprache verwenden"},
+  "priorReference": {"message":"Referenzpreis von vorgestern"}
 }

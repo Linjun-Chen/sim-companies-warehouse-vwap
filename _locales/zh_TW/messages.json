@@ -123,5 +123,6 @@
   "scopeStock": {"message":"全倉庫（背景更新）"},
   "scopeDetail": {"message":"僅目前開啟的商品"},
   "showOverview": {"message":"在倉庫總覽顯示報價"},
-  "localizedNumbers": {"message":"使用所選語言的數字格式"}
+  "localizedNumbers": {"message":"使用所選語言的數字格式"},
+  "priorReference": {"message":"前天參考價"}
 }

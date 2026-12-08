@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Todo el almacén (en segundo plano)"},
   "scopeDetail": {"message":"Solo el producto abierto"},
   "showOverview": {"message":"Mostrar precios en la vista general del almacén"},
-  "localizedNumbers": {"message":"Usar el formato numérico del idioma elegido"}
+  "localizedNumbers": {"message":"Usar el formato numérico del idioma elegido"},
+  "priorReference": {"message":"Referencia de anteayer"}
 }

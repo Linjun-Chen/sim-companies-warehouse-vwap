@@ -47,6 +47,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   };
   const session = { chartToken: 'fixture' };
   let failStockRead = false;
+  let failStockWrite = false;
   let failPrune = false;
   const storage = values => ({
     async get(keys) {
@@ -57,6 +58,10 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
       return Object.fromEntries([keys].flat().map(key => [key, structuredClone(values[key])]));
     },
     async set(changes) {
+      if (values === local && failStockWrite && changes.warehouseStock?.realms?.[0]) {
+        failStockWrite = false;
+        throw new Error('Transient inventory confirmation failure');
+      }
       if (values === local && failPrune && changes.quoteCache) {
         failPrune = false;
         throw new Error('Transient cache prune failure');
@@ -125,11 +130,25 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   }, sender);
   const settle = () => new Promise(resolve => setImmediate(resolve));
 
+  await settle();
+  const createAlarm = chrome.alarms.create;
+  let midnightFailures = 2;
+  alarms.delete(midnightAlarm);
+  t.mock.method(chrome.alarms, 'create', async (name, info) => {
+    if (name === midnightAlarm && midnightFailures > 0) {
+      midnightFailures--;
+      throw new Error('Transient midnight alarm failure');
+    }
+    return createAlarm(name, info);
+  });
+  failStockWrite = true;
   for (const [realm, qualities] of [[0, [5, 6]], [1, [5]], [2, [5]]]) {
     login(realm);
     inventory(realm, products(qualities));
   }
   await settle();
+  assert.equal(midnightFailures, 0);
+  assert.equal(failStockWrite, false);
   assert.deepEqual(Object.keys(local.warehouseStock.realms), ['0', '1', '2']);
   assert.equal(alarms.get(midnightAlarm).scheduledTime, midnight);
   assert.equal(alarms.has(workAlarm), false);
@@ -182,7 +201,11 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   const retryAfterAt = rateLimitedAt + 600_000;
   assert.equal(alarms.get(workAlarm).scheduledTime, retryAfterAt);
   const nextCheck = alarms.get(recoveryAlarm);
-  now = rateLimitedAt + REQUEST_INTERVAL_MS;
+  failStockRead = true;
+  now = rateLimitedAt + 60_000;
+  await listener.alarm(nextCheck);
+  assert.equal(alarms.get(workAlarm).scheduledTime, retryAfterAt);
+  now += 60_000;
   await listener.alarm(nextCheck);
   assert.equal(requests.length, 2);
   assert.equal(alarms.get(workAlarm).scheduledTime, retryAfterAt);

@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Tout l’entrepôt (en arrière-plan)"},
   "scopeDetail": {"message":"Produit ouvert uniquement"},
   "showOverview": {"message":"Afficher les prix dans la vue d’ensemble de l’entrepôt"},
-  "localizedNumbers": {"message":"Utiliser le format numérique de la langue choisie"}
+  "localizedNumbers": {"message":"Utiliser le format numérique de la langue choisie"},
+  "priorReference": {"message":"Prix de référence d’avant-hier"}
 }

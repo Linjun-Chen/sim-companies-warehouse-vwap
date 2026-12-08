@@ -236,7 +236,10 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   }
   const line = quality => window.document.querySelector(`#stock [data-grade="${quality}"] .scwv-quote`);
   const displayedDays = quality => [...line(quality).querySelectorAll('.scwv-daily-quote')];
-  const chart = quality => displayedDays(quality)[0].querySelector('a');
+  const productSummary = quality => line(quality).querySelector('.scwv-product-summary');
+  const productDetails = quality => line(quality).querySelector('.scwv-product-details');
+  const productToggle = quality => productSummary(quality).querySelector('.scwv-details-toggle');
+  const chart = quality => productSummary(quality).querySelector('a');
   window.eval(settingsScript);
   window.eval(datesScript);
   window.eval(i18nScript);
@@ -256,31 +259,40 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   for (const quality of qualities) {
     await advance(REQUEST_INTERVAL_MS);
     const price = (8 + quality / 10).toFixed(3);
-    assert.ok(line(quality).textContent.includes(`昨日 VWAP $${price}`), `Q${quality}`);
+    assert.ok(line(quality).textContent.includes(`昨天 VWAP $${price}`), `Q${quality}`);
     assert.ok(line(quality).textContent.includes('2026-11-24 UTC'));
     assert.equal(chart(quality).getAttribute('href'), `/market/resource/16/chart/?realm=0&quality=${quality}`);
   }
   assert.equal(requests.length, 14);
+  assert.equal(productDetails(5).hidden, true);
+  assert.equal(productToggle(5).getAttribute('aria-controls'), productDetails(5).id);
+  assert.equal(productToggle(5).getAttribute('aria-expanded'), 'false');
+  assert.doesNotMatch(productSummary(5).textContent, /昨天 VWAP/);
+  assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$8.500');
+  productToggle(5).click();
+  assert.equal(productDetails(5).hidden, false);
+  assert.equal(productToggle(5).getAttribute('aria-expanded'), 'true');
+  assert.equal(productDetails(6).hidden, true);
   assert.ok(requests.slice(1).every((request, index) => request.time - requests[index].time >= REQUEST_INTERVAL_MS));
 
   await storage.local.set({ discount: 5 });
-  assert.match(line(5).textContent, /昨日 VWAP \$8\.500.*折后 \$8\.075/);
+  assert.match(line(5).textContent, /昨天 VWAP \$8\.500.*折后 \$8\.075/);
   assert.equal(displayedDays(5).length, 1);
   await storage.local.set({ quoteSettings: { language: 'en', quoteDays: 'day-before' } });
   await settle();
   assert.equal(line(5).lang, 'en');
-  assert.match(line(5).textContent, /VWAP two days ago \$7\.500.*Discounted \$7\.125.*2026-11-23 UTC/);
+  assert.match(line(5).textContent, /Day before yesterday VWAP \$7\.500.*Discounted \$7\.125.*2026-11-23 UTC/i);
   assert.equal(displayedDays(5).length, 1);
   await storage.local.set({ quoteSettings: { language: 'auto', quoteDays: 'both' } });
   await settle();
   assert.equal(line(5).lang, 'zh-CN');
-  assert.match(displayedDays(5)[0].textContent, /昨日 VWAP \$8\.500.*折后 \$8\.075/);
+  assert.match(displayedDays(5)[0].textContent, /昨天 VWAP \$8\.500.*折后 \$8\.075/);
   assert.match(displayedDays(5)[1].textContent, /前天 VWAP \$7\.500.*折后 \$7\.125/);
   assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-24', '2026-11-23']);
   assert.equal(line(5).querySelectorAll('a').length, 1);
   assert.equal(chart(5).textContent, '日线');
-  assert.equal(chart(5).parentElement.className, 'scwv-quote-meta');
-  assert.ok(displayedDays(5)[0].querySelector('.scwv-prices .scwv-copy-price'));
+  assert.equal(chart(5).parentElement.className, 'scwv-summary-actions');
+  assert.ok(displayedDays(5)[0].querySelector('.scwv-detail-values .scwv-copy-price'));
   await storage.local.set({ quoteSettings: { quoteDays: 'both', display: { chartLink: false } } });
   assert.equal(line(5).querySelector('a'), null);
   assert.equal(requests.length, 14);
@@ -289,11 +301,11 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   const rules = { 16: { discount: 10, days: 3, qualities: { 5: { discount: 0 }, 6: { quoteDays: 'yesterday' } } } };
   await storage.local.set({ productRules: rules });
   await settle();
-  assert.match(displayedDays(5)[0].textContent, /昨日 VWAP \$8\.500.*折后 \$8\.500/);
+  assert.match(displayedDays(5)[0].textContent, /昨天 VWAP \$8\.500.*折后 \$8\.500/);
   assert.match(displayedDays(5)[1].textContent, /前天 VWAP \$7\.500.*折后 \$7\.500/);
-  assert.match(line(6).textContent, /昨日 VWAP \$8\.600.*折后 \$7\.740/);
+  assert.match(line(6).textContent, /昨天 VWAP \$8\.600.*折后 \$7\.740/);
   assert.equal(displayedDays(6).length, 1);
-  assert.match(displayedDays(7)[0].textContent, /昨日 VWAP \$8\.700.*折后 \$7\.830/);
+  assert.match(displayedDays(7)[0].textContent, /昨天 VWAP \$8\.700.*折后 \$7\.830/);
   assert.match(displayedDays(7)[1].textContent, /前天 VWAP \$7\.700.*折后 \$6\.930/);
   assert.equal(requests.length, 14);
 
@@ -378,8 +390,11 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   await settle();
   waitForRuleWrite = undefined;
   assert.equal(editor.isConnected, false);
-  assert.match(line(5).textContent, /折后 \$7\.863 7\.5%/);
-  assert.match(line(6).textContent, /昨日 VWAP \$8\.600.*折后 \$8\.600 0%/);
+  assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$7.863');
+  assert.equal(button(5).textContent, '7.5%');
+  assert.equal(productSummary(6).querySelector('.scwv-copy-price').textContent, '$8.600');
+  assert.equal(button(6).textContent, '0%');
+  assert.equal(productDetails(5).hidden, false);
   assert.deepEqual(local.productRules, { 16: {
     discount: 7.5, days: 3, qualities: { 6: { quoteDays: 'yesterday', discount: 0 } },
   } });
@@ -396,6 +411,10 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   copyFrom(displayedDays(5)[0], localized);
   await settle();
   assert.equal(copiedPrices.at(-1), '7.8625');
+  copyFrom(productSummary(5), localized);
+  await settle();
+  assert.equal(copiedPrices.at(-1), '7.8625');
+  assert.equal(gameClick.mock.callCount(), 0);
   await storage.local.set({ quoteSettings: {} });
   await settle();
   assert.equal(requests.length, 14);
@@ -423,14 +442,18 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     await settle();
   };
   await reopen();
-  assert.match(displayedDays(5)[0].textContent, /昨日 VWAP \$8\.500.*2026-11-24 UTC/);
+  assert.match(displayedDays(5)[0].textContent, /昨天 VWAP \$8\.500.*2026-11-24 UTC/);
   assert.match(displayedDays(5)[1].textContent, /前天 VWAP \$7\.500.*2026-11-23 UTC/);
   assert.equal(requests.length, 14);
 
   await storage.local.set({ quoteSettings: { display: { date: false, vwap: false } } });
-  assert.match(displayedDays(5)[0].textContent, /昨天 · 折后/);
-  assert.match(displayedDays(5)[1].textContent, /前天 · 折后/);
+  assert.match(displayedDays(5)[0].textContent, /昨天 折后/);
+  assert.match(displayedDays(5)[1].textContent, /前天 折后/);
   assert.doesNotMatch(line(5).textContent, /UTC/);
+  await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: { discounted: false } } });
+  assert.match(productSummary(5).textContent, /昨天VWAP \$8\.500/);
+  assert.equal(button(5), null);
+  assert.equal(chart(5).textContent, '日线');
   await storage.local.set({ quoteSettings: {} });
   now = midnight;
   alarmListener(scheduledAlarms.get(midnightAlarm));
@@ -441,12 +464,14 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(displayedDays(5)[0].dataset.state, 'queued');
   assert.match(displayedDays(5)[1].textContent, /前天 VWAP \$8\.500.*2026-11-24 UTC/);
   assert.equal(displayedDays(5)[1].dataset.state, 'price');
-  assert.doesNotMatch(line(6).textContent, /\$8\.600/);
+  assert.match(productSummary(6).textContent, /前天参考价\$8\.600.*2026-11-24 UTC/);
+  assert.doesNotMatch(productSummary(6).textContent, /今日参考价/);
+  assert.equal(displayedDays(6)[0].dataset.state, 'queued');
   assert.ok(Object.values(local.quoteCache.entries).every(({ daily }) => !Object.hasOwn(daily, '2026-11-23')));
 
   finishRequest();
   await settle();
-  assert.match(displayedDays(0)[0].textContent, /昨天 · 日线暂缺.*2026-11-25 UTC/);
+  assert.match(displayedDays(0)[0].textContent, /昨天 日线暂缺.*2026-11-25 UTC/);
   assert.match(displayedDays(0)[1].textContent, /前天 VWAP \$8\.000.*2026-11-24 UTC/);
   assert.equal(displayedDays(0)[0].dataset.state, 'missing');
   assert.equal(displayedDays(5)[1].dataset.state, 'price');
@@ -455,9 +480,11 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(requests.length, 15);
 
   await advance(REQUEST_INTERVAL_MS);
-  assert.match(displayedDays(1)[0].textContent, /昨日 VWAP \$9\.100.*2026-11-25 UTC/);
+  assert.match(displayedDays(1)[0].textContent, /昨天 VWAP \$9\.100.*2026-11-25 UTC/);
   assert.match(displayedDays(1)[1].textContent, /前天 VWAP \$8\.100.*2026-11-24 UTC/);
   assert.equal(displayedDays(1)[0].dataset.state, 'price');
+  assert.match(productSummary(1).textContent, /今日参考价\$8\.418/);
+  assert.doesNotMatch(productSummary(1).textContent, /前天参考价/);
   assert.equal(requests.length, 16);
 
   window.document.querySelector('#stock a').href = '/zh-CN/encyclopedia/1/resource/16/';
@@ -857,9 +884,17 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   now += 86_400_000;
   window.dispatchEvent(new window.Event('pageshow'));
   await redraw();
-  assert.deepEqual(dayRows('another-q7').map(row => row.dataset.date), [date, date, '2026-11-29']);
+  assert.deepEqual(dayRows('another-q7').map(row => row.dataset.date), [date, date, date]);
   assert.match(dayRows('another-q7')[1].textContent, /前天 VWAP \$2\.200/);
-  assert.doesNotMatch(today('another-q7').textContent, /\$1\.760/);
+  assert.match(today('another-q7').textContent, /前天参考价 \$1\.760/);
+  assert.match(summary('another-q7').textContent, /前天参考价\$1\.760.*2026-11-28 UTC/);
+  updateGrade({ ...rule, quoteDays: 'yesterday' });
+  await redraw();
+  assert.match(summary('sent-today').textContent, /前天参考价\$1\.760.*2026-11-28 UTC/);
+  assert.equal(dayRows('sent-today').some(row => row.dataset.kind === 'dayBefore'), false);
+  assert.doesNotMatch(today('sent-today').textContent, /今日参考价/);
+  assert.ok(messages.at(-1).contracts.some(target =>
+    target.resource === 44 && target.quality === 7 && target.date === date));
 
   for (const link of window.document.querySelectorAll('a[href*="/company/"]')) link.href = '/zh-CN/company/2/Seller/';
   await redraw();

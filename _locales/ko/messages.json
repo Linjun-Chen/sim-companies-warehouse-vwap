@@ -123,5 +123,6 @@
   "scopeStock": {"message":"전체 창고(백그라운드)"},
   "scopeDetail": {"message":"열려 있는 상품만"},
   "showOverview": {"message":"창고 목록에 가격 표시"},
-  "localizedNumbers": {"message":"선택한 언어의 숫자 형식 사용"}
+  "localizedNumbers": {"message":"선택한 언어의 숫자 형식 사용"},
+  "priorReference": {"message":"그저께 참고가"}
 }

@@ -123,5 +123,6 @@
   "scopeStock": {"message":"Entire warehouse (background)"},
   "scopeDetail": {"message":"Open product only"},
   "showOverview": {"message":"Quotes on the warehouse overview"},
-  "localizedNumbers": {"message":"Use local number formatting"}
+  "localizedNumbers": {"message":"Use local number formatting"},
+  "priorReference": {"message":"Reference from two days ago"}
 }

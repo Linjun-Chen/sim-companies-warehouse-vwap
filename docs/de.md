@@ -2,7 +2,7 @@
 
 [Sprache auswählen](README.md)
 
-Zeigt den volumengewichteten Durchschnittspreis (VWAP) und den Stückpreis mit Abschlag für Lagerbestände nach Qualitätsstufe an. Standardmäßig gilt der vorherige UTC-Tag. Für die offiziellen Tagescharts nach Qualität ist der Supporter-Status im Spiel erforderlich.
+Zeigt den volumengewichteten Durchschnittspreis (VWAP) und den Stückpreis mit Abschlag für Lagerbestände nach Qualitätsstufe an. Für historische Kurse ist der vorherige UTC-Tag voreingestellt. Für die offiziellen Tagescharts nach Qualität ist der Supporter-Status im Spiel erforderlich.
 
 ## Installieren und aktualisieren
 
@@ -16,6 +16,6 @@ Zum Aktualisieren überschreiben Sie die Dateien im bisherigen Erweiterungsordne
 
 Klicken Sie auf der Produktseite auf den Prozentwert neben dem Preis mit Abschlag. Dort können Sie den Standardabschlag für das Produkt und die Abschläge für Q0 bis Q12 bearbeiten. Ein leeres Feld übernimmt die übergeordnete Einstellung. Mit 0 gilt der Preis ohne Abschlag. Nach dem Speichern wird der Preis sofort neu berechnet.
 
-Im Menü des Erweiterungssymbols wählen Sie gestern, vorgestern oder beide Tage einzeln. Die Kurse der letzten zwei abgeschlossenen UTC-Tage bleiben je Spielwelt, Produkt und Qualität lokal gespeichert. Eingehende Verträge zeigen Referenzpreise für offene Angebote. Bei aktivem automatischem Abruf werden fehlende Kurse auch für Produkte und Qualitäten ohne Lagerbestand abgerufen.
+Im Erweiterungsmenü wählen Sie für historische Kurse gestern, vorgestern oder beide Tage einzeln, jeweils nach UTC. Der heutige Kurs steht separat und wird als vorläufig gekennzeichnet, wenn für das heutige UTC-Datum Daten im offiziellen Chart vorliegen. Die Kurse der letzten zwei abgeschlossenen UTC-Tage bleiben je Spielwelt, Produkt und Qualität lokal gespeichert. Eingehende Verträge zeigen Referenzpreise für offene Angebote. Bei aktivem automatischem Abruf werden fehlende Kurse auch für Produkte und Qualitäten ohne Lagerbestand abgerufen.
 
 Die Oberfläche folgt standardmäßig der Anzeigesprache von Chrome. Über das Erweiterungssymbol in der Symbolleiste gelangen Sie zu **Alle Einstellungen → Sprache**.

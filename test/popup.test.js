@@ -112,6 +112,7 @@ test('the expanded popup reads only local status and counts yesterday by realm',
   assert.equal(status.querySelector('p').textContent, `Next background check ${formatTime.format(next)}`);
   assert.equal(rollover(), 'Next UTC rollover (local time) 12/3/26, 8:00 AM');
   assert.equal(status.querySelector('bdi').textContent, `${day.date} UTC`);
+  assert.equal(status.querySelector('bdi').parentElement.textContent, `Yesterday’s price checks · ${day.date} UTC`);
   assert.deepEqual([...realms()[0].children].map(element => element.textContent), [
     `Inventory confirmed ${formatTime.format(observedAt)}`,
     'In stock · Checked 2 · Pending 1 · Unavailable 1',

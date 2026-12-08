@@ -2,7 +2,7 @@
 
 [Choisir la langue](README.md)
 
-Consultez le prix moyen pondéré par les volumes (VWAP) et le prix unitaire après remise, par qualité, pour les produits en stock. La période par défaut est la veille en UTC. Les graphiques journaliers officiels par qualité nécessitent le statut Supporter dans le jeu.
+Consultez le prix moyen pondéré par les volumes (VWAP) et le prix unitaire après remise, par qualité, pour les produits en stock. Pour les cours historiques, la veille en UTC est sélectionnée par défaut. Les graphiques journaliers officiels par qualité nécessitent le statut Supporter dans le jeu.
 
 ## Installer et mettre à jour
 
@@ -16,6 +16,6 @@ Pour mettre à jour l’extension, remplacez les fichiers dans son dossier d’o
 
 Sur la fiche d’un produit, cliquez sur le pourcentage à côté du prix remisé. Vous pouvez modifier la remise du produit et celles des qualités Q0 à Q12. Laissez un champ vide pour reprendre le réglage du niveau supérieur ou saisissez 0 pour appliquer un prix sans remise. Le prix est recalculé dès l’enregistrement.
 
-Le menu de l’extension permet d’afficher les cours d’hier, d’avant-hier ou des deux jours séparément. Les cours des deux derniers jours UTC complets sont enregistrés sur votre appareil par serveur, produit et qualité. Les contrats entrants affichent un prix de référence pour chaque offre en attente. Si la récupération automatique est activée, elle complète les cours manquants même pour les produits et qualités hors stock.
+Le menu de l’extension permet de choisir les cours historiques d’hier, d’avant-hier ou des deux jours séparément, selon l’heure UTC. Le cours d’aujourd’hui s’affiche à part et porte la mention « Provisoire » si le graphique officiel contient des données pour la date UTC du jour. Les cours des deux derniers jours UTC complets sont enregistrés sur votre appareil par serveur, produit et qualité. Les contrats entrants affichent un prix de référence pour chaque offre en attente. Si la récupération automatique est activée, elle complète les cours manquants même pour les produits et qualités hors stock.
 
 L’interface suit la langue de Chrome par défaut. Pour la changer, ouvrez l’extension depuis la barre d’outils, puis **Tous les paramètres → Langue**.

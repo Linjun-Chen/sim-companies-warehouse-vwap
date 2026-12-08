@@ -6,6 +6,7 @@ import {
 
 const GAME_DAY = Date.parse('2026-11-25T12:00:00Z');
 const DAY_SECONDS = 86_400;
+const HOUR_MS = 60 * 60_000;
 const { timestamp: yesterday } = tradingDay(GAME_DAY);
 const stock = { realm: 0, resource: 16, qualities: [5, 6, 7] };
 
@@ -68,6 +69,7 @@ test('selects two exact completed UTC dates across day and year boundaries', () 
   assert.equal(tradingDay(Date.parse('2026-11-25T07:59:59+08:00')).date, '2026-11-23');
   assert.equal(tradingDay(Date.parse('2026-11-25T08:00:00+08:00')).date, '2026-11-24');
   const day = tradingDay(Date.parse('2027-01-02T00:00:00Z'));
+  assert.equal(day.todayDate, '2027-01-02');
   const { selectedDates } = globalThis.scwvDates;
   const first = { date: '2027-01-01', label: 'yesterday' };
   const second = { date: '2026-12-31', label: 'dayBefore' };
@@ -485,6 +487,122 @@ test('excludes a candle that was open when an automatic read started before midn
   assert.equal(result.refreshAt, midnight + REQUEST_INTERVAL_MS);
 });
 
+test('provisional quotes never serve an exact old contract date at UTC rollover', async () => {
+  const { todayDate, nextDay } = tradingDay(GAME_DAY);
+  const todayTimestamp = yesterday + DAY_SECONDS;
+  const grade = { realm: 0, resource: 44, quality: 7 };
+  const incoming = { ...grade, qualities: [7], contracts: [{ resource: 44, quality: 7, date: todayDate }] };
+  const sim = scenario(({ time }) => {
+    if (time === nextDay - 1) {
+      sim.advance(1);
+      return { status: 200, data: candles(daily(todayTimestamp, 99)) };
+    }
+    return { status: 200, data: candles(daily(todayTimestamp, 1.8)) };
+  });
+  sim.session.values.chartToken = 'fixture';
+  await sim.service.rememberNative({ ...grade, data: candles(daily(todayTimestamp, 1.7)) });
+  assert.equal((await sim.service({ ...incoming, request: undefined })).quotes[0].provisional, true);
+
+  sim.advance(nextDay - GAME_DAY - 1);
+  const crossed = await sim.service(incoming);
+  assert.equal(crossed.quotes[0].status, 'queued');
+  assert.equal(crossed.quotes[0].vwap, undefined);
+  assert.equal(sim.session.values.contractCharts?.['0/44/7']?.points[todayDate], undefined);
+  assert.equal(sim.local.values.quoteCache.entries['0/44/7']?.daily[todayDate], undefined);
+
+  sim.advance(REQUEST_INTERVAL_MS);
+  const confirmed = await sim.service(incoming);
+  assert.equal(confirmed.quotes[0].vwap, 1.8);
+  assert.equal(confirmed.quotes[0].provisional, undefined);
+  assert.equal(sim.local.values.quoteCache.entries['0/44/7'].daily[todayDate].vwap, 1.8);
+});
+
+test('an unpublished today gets a bounded recheck and a zero-volume row is provisional', async () => {
+  const { todayDate, nextDay } = tradingDay(GAME_DAY);
+  const timestamp = yesterday + DAY_SECONDS;
+  const sim = scenario((_operation, count) => ({ status: 200, data: count === 1
+    ? candles(daily(yesterday, 8.5), daily(yesterday - DAY_SECONDS, 7.5), daily(timestamp + DAY_SECONDS, 99))
+    : candles(daily(timestamp, null, 0)) }));
+  sim.session.values.chartToken = 'fixture';
+  const q5 = { ...stock, qualities: [5], includeToday: true };
+  const first = await sim.service(q5);
+  assert.equal(first.quotes[0].date, todayDate);
+  assert.equal(first.quotes[0].status, 'await-close');
+  assert.equal(first.intradayRefreshAt, GAME_DAY + HOUR_MS);
+  assert.equal(first.quotes[1].vwap, 8.5);
+  sim.advance(HOUR_MS - 1);
+  await sim.restart()(q5);
+  assert.equal(sim.calls.length, 1);
+  sim.advance(1);
+  const zero = await sim.restart()(q5);
+  assert.equal(zero.quotes[0].status, 'no-trades');
+  assert.equal(zero.quotes[0].provisional, true);
+  assert.equal(zero.intradayRefreshAt, nextDay);
+  assert.equal(sim.local.values.quoteCache.entries['0/16/5'].daily[todayDate], undefined);
+  sim.advance(HOUR_MS);
+  await sim.service(q5);
+  assert.equal(sim.calls.length, 2);
+});
+
+test('intraday preserves the newest actual candle and refreshes a positive price after two hours', async () => {
+  const todayTimestamp = yesterday + DAY_SECONDS;
+  const grade = { realm: 0, resource: 16, quality: 5 };
+  const sim = scenario((_operation, count) => ({ status: 200, data: count === 1
+    ? bothDays(yesterday, 8.5) : candles(daily(todayTimestamp, 8.75)) }));
+  sim.session.values.chartToken = 'fixture';
+  const q5 = { ...stock, qualities: [5], includeToday: true };
+  await sim.service(q5);
+  await sim.service.rememberNative({ ...grade, startedAt: GAME_DAY - 1, data: candles(daily(todayTimestamp, 9.1)) });
+  await sim.service.rememberNative({ ...grade, startedAt: GAME_DAY - 100, data: candles(daily(todayTimestamp, 99)) });
+  assert.equal((await sim.service({ ...q5, request: undefined })).quotes[0].vwap, 9.1);
+  sim.advance(2 * HOUR_MS - 1);
+  await sim.service(q5);
+  assert.equal(sim.calls.length, 1);
+  sim.advance(1);
+  const refreshed = await sim.service(q5);
+  assert.equal(refreshed.quotes[0].vwap, 8.75);
+  assert.equal(refreshed.quotes[0].provisional, true);
+  assert.equal(refreshed.quotes[1].vwap, 8.5);
+  assert.equal(refreshed.intradayRefreshAt, GAME_DAY + 4 * HOUR_MS);
+  assert.equal(sim.calls.length, 2);
+});
+
+test('intraday-only retries honor the shared Retry-After without spending a missing-candle check', async () => {
+  const sim = scenario((_operation, count) => count === 1
+    ? { status: 429, retryAfter: '7200' } : { status: 200, data: bothDays(yesterday, 8.5) });
+  sim.session.values.chartToken = 'fixture';
+  const q5 = { ...stock, qualities: [5], includeToday: true };
+  await sim.service.rememberNative({ realm: 0, resource: 16, quality: 5, data: bothDays(yesterday, 8.5) });
+  assert.equal((await sim.service(q5)).quotes[0].status, 'rate-limited');
+  sim.advance(2 * HOUR_MS - 1);
+  await sim.service(q5);
+  assert.equal(sim.calls.length, 1);
+  sim.advance(1);
+  const next = await sim.service(q5);
+  assert.equal(next.quotes[0].status, 'await-close');
+  assert.equal(next.intradayRefreshAt, GAME_DAY + 3 * HOUR_MS);
+  assert.equal(sim.calls.length, 2);
+});
+
+test('malformed intraday responses leave room to recover the same UTC day', async () => {
+  const today = yesterday + DAY_SECONDS;
+  const sim = scenario((_operation, count) => ({ status: 200, data: [
+    { candles: [] }, candles(daily(today, 8.75), daily(today, 8.8)), candles(daily(today, 8.9)),
+  ][count - 1] }));
+  sim.session.values.chartToken = 'fixture';
+  const q5 = { ...stock, qualities: [5], includeToday: true };
+  for (let i = 1; i <= 2; i++) {
+    const result = await sim.service(q5);
+    assert.equal(result.quotes[0].detail.issue, 'schema');
+    assert.equal(result.intradayRefreshAt, GAME_DAY + i * HOUR_MS);
+    sim.advance(HOUR_MS);
+  }
+  const result = await sim.service(q5);
+  assert.equal(result.quotes[0].vwap, 8.9);
+  assert.equal(result.quotes[0].provisional, true);
+  assert.equal(sim.calls.length, 3);
+});
+
 test('a transient error does not reset the retry count for an absent candle', async () => {
   const sim = scenario((_call, count) => count === 2
     ? { status: 503 }
@@ -644,8 +762,8 @@ test('a stale warehouse page skips dispatch and releases its reservation', async
   assert.equal(sim.local.values.nextRequestAt, GAME_DAY + REQUEST_INTERVAL_MS);
 });
 
-test('incoming quotes use the exact closed day, share one chart and keep only two UTC days on disk', async () => {
-  const { date, previousDate, nextDay } = tradingDay(GAME_DAY);
+test('incoming quotes use exact UTC dates, share one chart and keep only two closed dates on disk', async () => {
+  const { date, previousDate } = tradingDay(GAME_DAY);
   const sent = '2026-11-17';
   const timestamp = Date.parse(`${sent}T00:00:00Z`) / 1000;
   const targets = ['2026-11-25', sent, '2026-11-16', '2026-11-15'].map(date =>
@@ -658,14 +776,17 @@ test('incoming quotes use the exact closed day, share one chart and keep only tw
   const incoming = { realm: 0, resource: 44, qualities: [7], contracts: targets };
   const result = await sim.service(incoming);
   assert.deepEqual(result.quotes.map(({ date, status, vwap }) => [date, status, vwap]), [
-    ['2026-11-25', 'await-close', undefined],
+    ['2026-11-25', 'price', 50],
     [sent, 'price', 1.78125],
     ['2026-11-16', 'no-trades', undefined],
     ['2026-11-15', 'missing', undefined],
   ]);
-  assert.equal(result.refreshAt, nextDay);
+  assert.equal(result.quotes[0].provisional, true);
+  assert.ok(result.quotes.slice(1).every(quote => quote.provisional === undefined));
+  assert.equal(result.refreshAt, GAME_DAY + 2 * 60 * 60_000);
   assert.equal(sim.calls.length, 1);
   assert.deepEqual(Object.keys(sim.local.values.quoteCache.entries['0/44/7'].daily).sort(), [previousDate, date]);
+  assert.equal(sim.session.values.contractCharts['0/44/7'].points['2026-11-25'], undefined);
 
   sim.advance();
   const reopened = sim.restart();
@@ -781,6 +902,34 @@ test('a failed contract chart cache write still saves the warehouse quotes', asy
   assert.deepEqual(quotesFor(first, 5).map(quote => quote.vwap), [8.5, 7.5]);
   const cache = await sim.restart()({ ...q5, request: undefined });
   assert.deepEqual(cache.quotes, first.quotes);
+  assert.equal(sim.calls.length, 1);
+});
+
+test('temporary session write failure keeps intraday and contract quotes for the next local read', async () => {
+  const todayDate = tradingDay(GAME_DAY).todayDate;
+  const sentDate = '2026-11-17';
+  const sim = scenario(() => ({ status: 200, data: candles(
+    daily(yesterday + DAY_SECONDS, 1.8), daily(yesterday, 1.7), daily(Date.parse(sentDate) / 1000, 1.65),
+  ) }));
+  const { set } = sim.session;
+  let writable = false;
+  sim.session.set = async changes => {
+    if (!writable && (changes.intradayQuotes || changes.contractCharts)) throw new Error('Temporary session failure');
+    await set(changes);
+  };
+  sim.session.values.chartToken = 'fixture';
+  const incoming = {
+    realm: 0, resource: 44, qualities: [7],
+    contracts: [sentDate, todayDate].map(date => ({ resource: 44, quality: 7, date })),
+  };
+  await sim.service(incoming);
+  assert.equal(sim.session.values.intradayQuotes, undefined);
+  assert.equal(sim.session.values.contractCharts, undefined);
+  const peek = { ...incoming, request: undefined };
+  assert.deepEqual((await sim.service(peek)).quotes.map(quote => quote.vwap), [1.65, 1.8]);
+  writable = true;
+  await sim.service.pruneCache();
+  assert.deepEqual((await sim.restart()(peek)).quotes.map(quote => quote.vwap), [1.65, 1.8]);
   assert.equal(sim.calls.length, 1);
 });
 

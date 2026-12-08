@@ -64,8 +64,7 @@
   font-size: 0.88em;
 }
 
-.scwv-quote-meta > small,
-.scwv-today-reference small {
+.scwv-quote-meta > small {
   font-size: inherit;
   overflow-wrap: anywhere;
 }
@@ -409,10 +408,10 @@
   border-block-end: 1px solid var(--scwv-divider);
 }
 
-.scwv-today-reference {
-  margin-block-start: 0.14em;
-  border-radius: 0.22em;
-  background: var(--scwv-highlight);
+.scwv-provisional {
+  font-size: 0.88em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .scwv-overview {

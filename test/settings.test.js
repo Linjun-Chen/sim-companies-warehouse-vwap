@@ -68,6 +68,8 @@ test('settings lock the active form and preserve editable drafts after a failed 
   const appearance = document.querySelector('#appearance');
   const former = appearance.elements.refreshFormerStock;
 
+  assert.equal(globalForm.querySelector('[data-message="quoteDays"]').textContent, 'Historical quote days');
+  assert.deepEqual([...days.options].map(option => option.value), ['yesterday', 'day-before', 'both']);
   assert.equal(quality.value, '');
   assert.equal(quality.placeholder, '4');
   quality.value = '8.5';

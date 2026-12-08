@@ -1,4 +1,4 @@
-import { createQuoteService, GAME_ORIGIN, REQUEST_INTERVAL_MS, tradingDay } from './market.js';
+import { createQuoteService, GAME_ORIGIN, REQUEST_INTERVAL_MS, INTRADAY_PRICE_REFRESH_MS, tradingDay } from './market.js';
 import {
   midnightAlarm, workAlarm, recoveryAlarm, validQuality, validResource, validProducts, verifiedStock, formerlyStocked,
 } from './background.js';
@@ -115,12 +115,16 @@ async function refreshQuoteQueue(page) {
   }
   const realms = lastBackgroundRealm === 0 ? [1, 0] : [0, 1];
   const stock = realms.map(realm => verifiedStock(warehouseStock, realm)).filter(Boolean);
-  const inventoryJob = (realm, products) => ({
-    context: { realm, products, autoFetch: true },
+  const stockGradeCount = stock.flatMap(item => item.products)
+    .reduce((total, product) => total + product.qualities.length, 0);
+  // A large inventory's intraday updates should leave slots for newly opened pages and closed candles.
+  const intradayPriceRefreshMs = Math.max(INTRADAY_PRICE_REFRESH_MS, 2 * stockGradeCount * REQUEST_INTERVAL_MS);
+  const inventoryJob = (realm, products, includeToday) => ({
+    context: { realm, products, autoFetch: true, includeToday, intradayPriceRefreshMs },
     request: (operation, deadline, resource) => Date.now() >= deadline ? { skipped: true }
       : readMarket(operation, { realm, resource }, GAME_ORIGIN),
   });
-  const current = stock.filter(item => item.products.length).map(item => inventoryJob(item.realm, item.products));
+  const current = stock.filter(item => item.products.length).map(item => inventoryJob(item.realm, item.products, true));
   const former = refreshFormerStock ? stock.map(item => inventoryJob(item.realm, formerlyStocked(item)))
     .filter(job => job.context.products.length) : [];
   const tabs = await chrome.tabs.query({ url: `${GAME_ORIGIN}/*`, discarded: false }).catch(() => []);
@@ -135,12 +139,16 @@ async function refreshQuoteQueue(page) {
   const now = Date.now();
   const fresh = entries => entries.find(({ quote }) => quote.latestRefreshAt <= now)
     ?? entries.find(({ quote }) => quote.backfillRefreshAt <= now);
+  const pending = snapshots.flat();
   // Give each eligible group its first read before spending another slot retrying a failure.
   // Rotate realms and retry the oldest eligible failure within the chosen realm.
-  const next = (snapshots.map(fresh).find(Boolean) ?? snapshots.flat()
-    .filter(({ quote }) => quote.refreshAt <= now)
+  const retry = pending.filter(({ quote }) => quote.refreshAt <= now && quote.retryDueAt <= now)
     .sort((a, b) => realms.indexOf(a.job.context.realm) - realms.indexOf(b.job.context.realm) ||
-      a.quote.retryDueAt - b.quote.retryDueAt)[0])?.job;
+      a.quote.retryDueAt - b.quote.retryDueAt)[0];
+  const intraday = pending.filter(({ quote }) => quote.intradayRefreshAt <= now)
+    .sort((a, b) => realms.indexOf(a.job.context.realm) - realms.indexOf(b.job.context.realm) ||
+      a.quote.intradayDueAt - b.quote.intradayDueAt)[0];
+  const next = (snapshots.map(fresh).find(Boolean) ?? retry ?? intraday)?.job;
   if (next) {
     await getQuotes({
       ...next.context,
@@ -219,6 +227,7 @@ chrome.runtime.onStartup.addListener(() => refreshBackground());
 chrome.runtime.onInstalled.addListener(() => refreshBackground());
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.contractCharts) void refreshOpenWarehouses(incomingRoute).catch(() => {});
+  if (area === 'session' && changes.intradayQuotes) void refreshOpenWarehouses().catch(() => {});
   if (area !== 'local') return;
   const now = Date.now();
   const slot = changes.nextRequestAt;
@@ -294,7 +303,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (url.origin !== GAME_ORIGIN) return;
 
   // The isolated script reads the live pathname after in-page navigation.
-  const { pathname = url.pathname, realm, resource, products, autoFetch, peek, quality, data, startedAt } = message ?? {};
+  const {
+    pathname = url.pathname, realm, resource, products, autoFetch, peek, quality, data, startedAt, includeToday,
+  } = message ?? {};
   if (typeof pathname !== 'string') return;
   if (message?.type === 'warehouse-vwap:locale' && warehouseRoute.test(pathname) &&
       Object.hasOwn(languages, message.language)) {
@@ -339,7 +350,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     contracts = normalizeTargets(message.contracts, products);
     if (!contracts) return;
   }
-  const context = { realm, products, contracts, autoFetch: autoFetch !== false };
+  const context = { realm, products, contracts, autoFetch: autoFetch !== false, includeToday: includeToday === true };
   const quotes = context.autoFetch && !peek
     ? enqueueUpdate(() => refreshQuoteQueue(pageJob(sender, context))) : getQuotes(context);
   for (const { resource, name } of products) {

@@ -10,7 +10,7 @@ To retrieve missing prices, the extension sends read-only HTTPS requests to Sim 
 
 ### Storage and sharing
 
-Preferences, product labels, the quote cache, request timing and each realm's inventory are kept in local extension storage. The inventory associates current and previously stocked product IDs and qualities with the game account and company. Whole-warehouse auto-fetch uses it to refresh quotes with the game tabs closed. The local quote cache covers the last two completed UTC dates. Recent chart responses can supply older market prices for pending contracts through Chrome's temporary session storage. Those prices and temporary chart credentials are cleared with the Chrome session. Clicking a discounted amount writes the displayed numeric price to the clipboard. Users can change preferences in Settings or remove the extension to delete its local storage.
+Preferences, product labels, the quote cache, request timing and each realm's inventory are kept in local extension storage. The inventory associates current and previously stocked product IDs and qualities with the game account and company. Whole-warehouse auto-fetch uses it to refresh quotes with the game tabs closed. The local quote cache covers the last two completed UTC dates. Chrome's temporary session storage holds provisional current-day prices, older chart prices for pending contracts, and temporary chart credentials. These are cleared when the Chrome session ends. Clicking a discounted amount writes the displayed numeric price to the clipboard. Users can change preferences in Settings or remove the extension to delete its local storage.
 
 Sim Companies is the only remote destination for the requests described above. The developer receives no user data. The extension operates without analytics or advertising and does not sell user data. It uses data only to provide price references and follows the Limited Use requirements of the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use).
 
@@ -28,7 +28,7 @@ Contact the maintainer through the [project's GitHub issues page](https://github
 
 ### 保存与共享
 
-偏好设置、商品名称、报价缓存、请求时间和各服的库存记录保存在本机的扩展存储中。库存记录将当前和曾经持有的商品编号和星级与游戏账号和公司关联，供全仓库自动读取在关闭游戏标签页时更新报价。本机报价缓存覆盖最近两个已收盘的 UTC 日期。合同较早时，可使用近期读取的官方图表数据做比较，这些数据和图表临时令牌随 Chrome 会话结束而清除。点折后金额会把显示的单价数字写入剪贴板。用户可在设置页修改偏好，也可卸载扩展以删除其本机存储。
+偏好设置、商品名称、报价缓存、请求时间和各服的库存记录保存在本机的扩展存储中。库存记录将当前和曾经持有的商品编号和星级与游戏账号和公司关联，供全仓库自动读取在关闭游戏标签页时更新报价。本机报价缓存覆盖最近两个已收盘的 UTC 日期。当前 UTC 日的盘中报价、较早合同使用的图表报价和图表临时令牌存放在 Chrome 会话存储，会随会话结束而清除。点折后金额会把显示的单价数字写入剪贴板。用户可在设置页修改偏好，也可卸载扩展以删除其本机存储。
 
 上文所述请求仅发送给 Sim Companies。开发者不会收到用户数据。扩展不做分析追踪、不展示广告，也不出售用户数据。扩展仅为提供价格参考处理数据，并遵守 [Chrome 网上应用店用户数据政策](https://developer.chrome.com/docs/webstore/program-policies/limited-use)的用途限制要求。
 

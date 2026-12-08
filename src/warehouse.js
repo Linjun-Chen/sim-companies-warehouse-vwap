@@ -26,7 +26,7 @@
     'rate-limited': 'rateLimited',
     unsupported: 'unsupported',
     'no-trades': 'noTrades',
-    'await-close': 'contractAwaitClose',
+    'await-close': 'todayUnavailable',
   };
   const issues = {
     network: 'network',
@@ -197,8 +197,7 @@
       if (grades.has(quality)) continue;
       grades.add(quality);
       const { quoteDays } = priceRule(preferences, resource, quality);
-      const recentDates = preferences.display.discounted ? [day.date, day.previousDate]
-        : selectedDates(day, quoteDays).map(target => target.date);
+      const recentDates = [day.todayDate, ...selectedDates(day, quoteDays).map(target => target.date)];
       for (const targetDate of recentDates) {
         targets.set(`${resource}/${quality}/${targetDate}`, { resource, quality, date: targetDate });
       }
@@ -337,9 +336,13 @@
     return text(difference > 0 ? 'contractSummaryAbove' : 'contractSummaryBelow', amount);
   }
 
+  function quoteDifference(offer, reference) {
+    return (Math.round((offer / reference + Number.EPSILON) * 10_000) - 10_000) / 10_000;
+  }
+
   function contractComparison(offer, vwap, compact = false) {
     if (offer === undefined) return text('contractPriceUnknown');
-    const difference = Math.round((offer / vwap - 1) * 10_000) / 10_000;
+    const difference = quoteDifference(offer, vwap);
     if (compact) return compactComparison(difference);
     if (difference === 0) return text('contractAtMarket');
     const percentage = percentageText(difference);
@@ -357,7 +360,7 @@
       if (compact) return compactComparison(offer, priceText(offer));
       return offer === 0 ? text('contractAtReference') : text('contractAboveReference', priceText(offer));
     }
-    const difference = Math.round((offer / reference - 1) * 10_000) / 10_000;
+    const difference = quoteDifference(offer, reference);
     if (compact) return compactComparison(difference);
     if (difference === 0) return text('contractAtReference');
     return text(difference > 0 ? 'contractAboveReference' : 'contractBelowReference', percentageText(difference));
@@ -551,44 +554,10 @@
     row.append(period, values);
   }
 
-  function referenceQuote(context, day, getQuote, discount) {
-    const yesterday = getQuote(day.date);
-    const prior = getQuote(day.previousDate);
-    const fallback = yesterday?.status !== 'price' && prior?.status === 'price';
-    const date = fallback ? day.previousDate : day.date;
-    const quote = fallback ? prior : yesterday;
-    const label = fallback ? 'priorReference' : 'contractTodayReference';
-    const source = fallback ? 'dayBeforeVwap' : 'yesterdayVwap';
-    const message = context.readError ? text('worker') : quoteStatus(yesterday, context.snapshot?.stage, text);
-    const title = [text(source), `${date} UTC`, text('discountApplied', discount)];
-    if (fallback) title.push(`${text('yesterday')} · ${message}`);
-    return { date, quote, label, message, title: title.join(' · ') };
-  }
-
-  function todayReference({ date, quote, label, message, title }, discount, offer) {
-    const row = document.createElement('span');
-    row.className = 'scwv-daily-quote scwv-today-reference';
-    row.dataset.date = date;
-    row.dataset.kind = label;
-    row.dataset.state = quote?.status ?? 'checking';
-    row.title = title;
-    const prices = quoteGroup('scwv-prices');
-    if (quote?.status === 'price') {
-      const reference = quote.vwap * (1 - discount / 100);
-      if (preferences.display.vwap) prices.append(textPart(text('quoteBasePrice'), priceText(quote.vwap)));
-      const comparison = quoteGroup('scwv-comparison');
-      comparison.textContent = referenceComparison(offer, Number(priceText(reference, true)), label === 'priorReference');
-      prices.append(discountedPart(text('quoteDiscountedPrice'), reference), comparison);
-    } else {
-      const status = document.createElement('span');
-      status.className = 'scwv-status';
-      status.textContent = message;
-      prices.append(status);
-    }
-    const meta = quoteGroup('scwv-quote-meta');
-    if (preferences.display.date) meta.append(quoteDate(date, true));
-    appendQuoteDetails(row, label, prices, meta);
-    return row;
+  function provisionalLabel() {
+    const label = quoteGroup('scwv-provisional');
+    label.textContent = text('todayProvisional');
+    return label;
   }
 
   function chartLink({ realm, resource }, quality, text) {
@@ -609,6 +578,7 @@
     const summary = quoteGroup(`scwv-quote-summary ${incoming ? 'scwv-contract-summary-line' : 'scwv-product-summary'}`);
     summary.dataset.kind = 'summary';
     summary.dataset.sourceDate = date ?? '';
+    summary.dataset.state = quote?.status ?? 'checking';
     const { discounted, vwap } = preferences.display;
     const prices = quoteGroup('scwv-summary-prices');
     const heading = quoteGroup('scwv-quote-period');
@@ -624,7 +594,7 @@
         if (incoming) {
           const rounded = Number(priceText(reference, true));
           difference.textContent = referenceComparison(offer, rounded, true);
-          difference.title = referenceComparison(offer, rounded, label === 'priorReference');
+          difference.title = referenceComparison(offer, rounded);
         }
       } else if (incoming) {
         difference.textContent = contractComparison(offer, quote.vwap, true);
@@ -635,8 +605,14 @@
       const status = quoteGroup('scwv-status');
       status.textContent = message;
       prices.append(status);
+      if (quote?.retryAt > Date.now()) {
+        const nextRead = document.createElement('small');
+        nextRead.textContent = text('nextRead', timeText(quote.retryAt));
+        prices.append(nextRead);
+      }
     }
-    if (date && preferences.display.date) prices.append(quoteDate(date, discounted));
+    if (quote?.provisional) prices.append(provisionalLabel());
+    if (preferences.display.date) prices.append(quoteDate(date, incoming && discounted));
     if (discounted) actions.append(discountButton(resource, quality, discount, line));
     if (chart) actions.append(chart);
     if (panel) actions.append(detailsToggle(panel));
@@ -725,22 +701,25 @@
     const { display } = preferences;
     const showChart = display.chartLink && (context.realm === 0 || context.realm === 1);
     const quotes = new Map(snapshot?.quotes
-      .filter(quote => snapshot.date === day.date || hasCandle(quote))
+      .filter(quote => (!quote.provisional || quote.date === day.todayDate) &&
+        (snapshot.date === day.date || hasCandle(quote)))
       .map(quote => [`${quote.resource}/${quote.quality}/${quote.date}`, quote]));
     const rows = context.incoming?.rows ?? context.detail?.rows ?? overviewRows(context, day, quotes);
     const incoming = Boolean(context.incoming);
     const compact = incoming || Boolean(context.detail);
-    const summarized = incoming || (compact && display.discounted);
 
     for (const row of rows) {
       const { resource, quality, line, date: sentDate, sentAt, offer, seller, total } = row;
       const { quoteDays, discount } = priceRule(preferences, resource, quality);
-      const getQuote = date => quotes.get(`${resource}/${quality}/${date}`);
+      const getQuote = date => {
+        const quote = quotes.get(`${resource}/${quality}/${date}`);
+        if (quote || date !== day.todayDate) return quote;
+        return { status: context.realm === 2 ? 'unsupported' : 'await-close' };
+      };
       const dates = selectedDates(day, quoteDays);
       if (incoming) dates.unshift({ date: sentDate, label: 'contractDay' });
-      const days = dates.map(({ date, label }) =>
-        ({ date, label, quote: date > day.date && context.realm !== 2 ? { status: 'await-close' }
-          : getQuote(date) }));
+      if (!compact) dates.unshift({ date: day.todayDate, label: 'today' });
+      const days = dates.map(({ date, label }) => ({ date, label, quote: getQuote(date) }));
       const editIndex = Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
       const retryNoticeIndex = days.findIndex(({ quote }) => quote &&
         !['price', 'no-trades', 'unsupported', 'sign-in', 'await-close'].includes(quote.status));
@@ -790,8 +769,7 @@
         } else {
           const status = document.createElement('span');
           status.className = 'scwv-status';
-          const message = context.readError && quote?.status !== 'await-close'
-            ? text('worker') : quoteStatus(quote, snapshot?.stage, text);
+          const message = quoteMessage(quote);
           status.textContent = date ? message : text('contractDateUnknown');
           if (date && !compact) status.prepend(`${text(label)} · `);
           prices.append(status);
@@ -801,6 +779,7 @@
           const fallback = statuses[quote?.detail?.fallback];
           if (fallback) status.append(` · ${text('backgroundResult', text(fallback))}`);
         }
+        if (quote?.provisional) prices.append(provisionalLabel());
         const stamp = date && display.date ? quoteDate(date) : null;
         if (stamp && !compact) meta.append(stamp);
         if (index === retryNoticeIndex && quote.retryAt > Date.now()) {
@@ -808,7 +787,7 @@
           nextRead.textContent = text('nextRead', timeText(quote.retryAt));
           meta.append(nextRead);
         }
-        if (index === 0 && showChart && !summarized) {
+        if (index === 0 && showChart && !compact) {
           meta.append(chartLink({ realm: context.realm, resource }, quality, text));
         }
         if (compact) {
@@ -821,8 +800,6 @@
         daily.title = title.join(' · ');
         return daily;
       });
-      const reference = compact && display.discounted ? referenceQuote(context, day, getQuote, discount) : null;
-      if (incoming && reference) children.push(todayReference(reference, discount, offer));
       const renderKey = [language, context.realm, resource, quality,
         ...children.map(child => [child.dataset.state, child.title, child.textContent])];
       if (!compact) {
@@ -833,27 +810,29 @@
       const identity = JSON.stringify([location.pathname, context.realm, resource, quality, seller, sentAt, offer, total]);
       const sameQuote = pill.dataset.identity === identity;
       pill.dataset.identity = identity;
-      if (!summarized) {
-        show(pill, children, JSON.stringify([identity, ...renderKey]), sameQuote);
-        continue;
-      }
-
       const panel = quoteGroup(`scwv-quote-details ${incoming ? 'scwv-contract-details' : 'scwv-product-details'}`);
       if (incoming) {
         const previous = pill.querySelector('.scwv-contract-details');
         panel.id = previous?.id ?? `scwv-quote-details-${++nextDetailsId}`;
         panel.hidden = !sameQuote || previous?.hidden !== false;
       }
-      const base = reference ?? {
-        ...days[0], title: children[0].title, message: children[0].querySelector('.scwv-status')?.textContent,
+      const today = getQuote(day.todayDate);
+      const base = {
+        date: day.todayDate,
+        label: incoming && display.discounted ? 'contractTodayReference' : 'today',
+        quote: today,
+        message: quoteMessage(today),
+        title: [text('todayVwap'), `${day.todayDate} UTC`, text('discountApplied', discount)].join(' · '),
       };
       const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
       const summary = quoteSummary(row, discount, base, chart, incoming ? panel : null);
-      const detailRows = incoming || base.quote?.status !== 'price'
-        ? children : children.filter(child => child.dataset.date !== base.date);
-      panel.append(...detailRows);
-      show(pill, detailRows.length ? [summary, panel] : [summary],
-        JSON.stringify([identity, base.title, summary.textContent, ...renderKey]), sameQuote);
+      panel.append(...children);
+      show(pill, [summary, panel],
+        JSON.stringify([identity, base.title, summary.dataset.state, summary.textContent, ...renderKey]), sameQuote);
+    }
+
+    function quoteMessage(quote) {
+      return context.readError && !hasCandle(quote) ? text('worker') : quoteStatus(quote, snapshot?.stage, text);
     }
   }
 
@@ -864,6 +843,7 @@
       realm: context.realm,
       products: context.products,
       contracts: context.incoming?.targets,
+      includeToday: !context.incoming,
       autoFetch: context.autoFetch,
       peek,
     });

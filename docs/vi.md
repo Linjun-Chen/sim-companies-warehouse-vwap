@@ -2,7 +2,7 @@
 
 [Chọn ngôn ngữ](README.md)
 
-Xem giá bình quân gia quyền theo khối lượng giao dịch (VWAP) và đơn giá sau giảm của hàng trong kho theo từng cấp chất lượng. Theo mặc định, kỳ tính là ngày hôm trước theo UTC. Biểu đồ ngày chính thức theo cấp chất lượng yêu cầu quyền Supporter trong trò chơi.
+Xem giá bình quân gia quyền theo khối lượng giao dịch (VWAP) và đơn giá sau giảm của hàng trong kho theo từng cấp chất lượng. Báo giá lịch sử mặc định dùng ngày hôm qua theo UTC. Biểu đồ ngày chính thức theo cấp chất lượng yêu cầu quyền Supporter trong trò chơi.
 
 ## Cài đặt và cập nhật
 
@@ -16,6 +16,6 @@ Xem giá bình quân gia quyền theo khối lượng giao dịch (VWAP) và đ�
 
 Ở trang sản phẩm, nhấn vào tỷ lệ phần trăm bên cạnh đơn giá sau giảm. Bạn có thể đặt mức giảm mặc định cho sản phẩm và mức giảm riêng từ Q0 đến Q12. Để trống sẽ dùng cài đặt ở cấp trên. Nhập 0 để áp dụng giá không giảm. Giá được tính lại ngay khi lưu.
 
-Trong menu tiện ích, bạn có thể xem giá hôm qua, hôm kia hoặc xem riêng từng ngày. Giá của hai ngày trọn vẹn gần nhất theo UTC được lưu trên thiết bị theo máy chủ, sản phẩm và cấp chất lượng. Trang hợp đồng đến hiển thị giá tham khảo cho các đề nghị đang chờ. Khi bật tự động lấy dữ liệu, tiện ích tra cả giá còn thiếu của sản phẩm và cấp chất lượng chưa có trong kho.
+Trong menu tiện ích, bạn có thể chọn báo giá lịch sử của hôm qua, hôm kia hoặc xem riêng cả hai ngày theo UTC. Giá hôm nay hiển thị riêng dưới dạng tạm tính nếu biểu đồ chính thức có dữ liệu đúng ngày UTC hiện tại. Giá của hai ngày trọn vẹn gần nhất theo UTC được lưu trên thiết bị theo máy chủ, sản phẩm và cấp chất lượng. Trang hợp đồng đến hiển thị giá tham khảo cho các đề nghị đang chờ. Khi bật tự động lấy dữ liệu, tiện ích tra cả giá còn thiếu của sản phẩm và cấp chất lượng chưa có trong kho.
 
 Tiện ích mặc định theo ngôn ngữ hiển thị của Chrome. Mở tiện ích trên thanh công cụ rồi vào **Tất cả cài đặt → Ngôn ngữ** để thay đổi.

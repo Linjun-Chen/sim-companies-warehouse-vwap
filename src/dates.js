@@ -15,6 +15,7 @@
     return {
       date: isoDate(timestamp),
       previousDate: isoDate(timestamp - DAY_SECONDS),
+      todayDate: isoDate(todayStart / 1000),
       timestamp,
       nextDay: todayStart + DAY_MS,
     };

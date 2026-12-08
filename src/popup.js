@@ -72,7 +72,8 @@ async function refreshStatus() {
     }));
     if (!current()) return;
 
-    const key = JSON.stringify([schedule, rollover, day.date, text('yesterday'), realms]);
+    const quoteDateLabel = text('backgroundQuoteDate');
+    const key = JSON.stringify([schedule, rollover, day.date, quoteDateLabel, realms]);
     if (renderedStatus !== key) {
       const scheduleLine = document.createElement('p');
       scheduleLine.textContent = schedule;
@@ -83,7 +84,7 @@ async function refreshStatus() {
       const date = document.createElement('bdi');
       date.dir = 'ltr';
       date.textContent = `${day.date} UTC`;
-      dateLine.append(`${text('yesterday')} · `, date);
+      dateLine.append(`${quoteDateLabel} · `, date);
       const list = document.createElement('dl');
       for (const { name, lines } of realms) {
         const title = document.createElement('dt');

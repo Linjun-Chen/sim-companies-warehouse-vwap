@@ -6,6 +6,16 @@ const midnightAlarm = 'warehouse-vwap:utc-midnight';
 const workAlarm = 'warehouse-vwap:next-request';
 const recoveryAlarm = 'warehouse-vwap:background-check';
 const extensionId = 'test-warehouse-extension';
+const twoHours = 2 * 60 * 60_000;
+
+function readyIntraday(now, keys) {
+  return {
+    date: tradingDay(now).todayDate,
+    entries: Object.fromEntries(keys.map(key => [key, {
+      checkedAt: now, observedAt: now, attempts: 1, quote: { status: 'price', vwap: 9, volume: 100 },
+    }])),
+  };
+}
 
 function mockChrome(t, { local, session, tabs = { async query() { return []; } } }) {
   const alarms = new Map();
@@ -45,7 +55,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
       }])),
     },
   };
-  const session = { chartToken: 'fixture' };
+  const session = { chartToken: 'fixture', intradayQuotes: readyIntraday(now, ['0/16/5', '0/16/6', '1/16/5']) };
   let failStockRead = false;
   let failStockWrite = false;
   let failPrune = false;
@@ -212,10 +222,13 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   offlineRealm = undefined;
   await fire(workAlarm, retryAfterAt);
   assert.equal(daily('0/16/6')[newDate].vwap, 9.6);
+  // Chrome clears today's provisional cache on restart, so the earlier grade gets a new intraday check.
+  await fire(workAlarm, retryAfterAt + REQUEST_INTERVAL_MS);
+  assert.deepEqual(requests.at(-1), { now, realm: 0, resource: 16, quality: 5 });
   await fire(workAlarm, rateLimitedAt + 30 * 60_000);
   assert.equal(daily('1/16/5')[newDate].vwap, 10.5);
-  assert.equal(requests.length, 4);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(requests.length, 5);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, retryAfterAt + twoHours);
 
   for (const realm of [0, 1]) {
     const quote = await new Promise(resolve => listener.message({
@@ -224,7 +237,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
     assert.equal(quote.quotes.find(row => row.date === newDate).vwap, 9.5 + realm);
   }
   assert.equal(tabRequests, 0);
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
 
   // With former-stock refresh off, empty stock cancels future work even if a
   // stale tab sends its earlier inventory after the empty snapshot.
@@ -235,18 +248,18 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   assert.deepEqual(local.warehouseStock.realms[0].formerProducts, products([5, 6]));
   failPrune = true;
   await fire(midnightAlarm, midnight + DAY_MS);
-  assert.equal(requests.length, 4);
-  await fire(workAlarm, midnight + DAY_MS + REQUEST_INTERVAL_MS);
   assert.equal(requests.length, 5);
+  await fire(workAlarm, midnight + DAY_MS + REQUEST_INTERVAL_MS);
+  assert.equal(requests.length, 6);
   assert.equal(requests.at(-1).realm, 1);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now + twoHours);
   assert.equal(daily('0/16/5')[newDate].vwap, 9.5);
 
   // A confirmed sign-in resumes both paths with a fresh chart token.
   signedIn = false;
   const pausedAt = midnight + 2 * DAY_MS;
   await fire(midnightAlarm, pausedAt);
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 7);
   assert.equal(alarms.has(workAlarm), false);
   assert.equal(session.chartToken, undefined);
   assert.equal(session.tokenError.status, 'sign-in');
@@ -269,14 +282,14 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   assert.equal(alarms.has(workAlarm), false);
   login(1);
   await settle();
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 7);
   await fire(workAlarm, pausedAt + REQUEST_INTERVAL_MS);
   assert.deepEqual(tokenRequests, [tokenAt, pausedAt + REQUEST_INTERVAL_MS]);
-  assert.equal(requests.length, 6);
-  await fire(workAlarm, now + REQUEST_INTERVAL_MS);
   assert.equal(requests.length, 7);
+  await fire(workAlarm, now + REQUEST_INTERVAL_MS);
+  assert.equal(requests.length, 8);
   assert.equal(daily('1/16/5')[tradingDay(now).date].vwap, 10.5);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now + twoHours);
 
   now = local.nextRequestAt;
   const reservedUntil = now + REQUEST_INTERVAL_MS + 5000;
@@ -284,15 +297,15 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   inventory(1, products([5, 6]));
   await settle();
   assert.equal(alarms.get(workAlarm)?.scheduledTime, reservedUntil);
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 8);
 
   // A tab navigated away before dispatching its request. Use the released slot.
   local.nextRequestAt = now;
   listener.storage({ nextRequestAt: { oldValue: reservedUntil, newValue: now } }, 'local');
   await settle();
   assert.deepEqual(requests.at(-1), { now, realm: 1, resource: 16, quality: 6 });
-  assert.equal(requests.length, 8);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(requests.length, 9);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now - REQUEST_INTERVAL_MS + twoHours);
 
   const pageQuote = (quality, peek = false) => new Promise(resolve => listener.message({
     type: 'warehouse-vwap:quotes', realm: 1, products: products([quality]), autoFetch: true, peek,
@@ -365,7 +378,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   assert.deepEqual(requests.at(-1), { now, realm: 0, resource: 16, quality: 5 });
   assert.equal(daily('0/16/5')[closedDay.previousDate].vwap, 7);
   assert.equal(daily('0/16/5')[closedDay.date].vwap, 8.75);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now - REQUEST_INTERVAL_MS + twoHours);
 
   // A background read that finishes after midnight still schedules the new day's work.
   local.warehouseStock.realms[0].products = products([10]);
@@ -397,7 +410,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   await fire(workAlarm, now + REQUEST_INTERVAL_MS);
   assert.equal(requests.at(-1).realm, 0);
   assert.equal(local.quoteCache.entries['0/16/11'].failure.status, 'forbidden');
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now - REQUEST_INTERVAL_MS + twoHours);
 
   // A confirmed account change discards the old authorization state, preserving
   // completed prices and the time of the next allowed request.
@@ -469,7 +482,7 @@ test('catches up after a missed rollover and saves a late candle before reopenin
     const realm = Number(/^https:\/\/www\.simcompanies\.com\/api\/v3\/market-chart\/fixture\/([01])\/16\/5\/1d\/$/.exec(url)?.[1]);
     assert.ok([0, 1].includes(realm));
     requests.push({ now, realm });
-    const candles = [[timestamp - 86_400, 7, 10, 6, 9, 100, 7]];
+    const candles = [[timestamp - 86_400, 7, 10, 6, 9, 100, 7], [timestamp + 86_400, 7, 10, 6, 9, 100, 8]];
     if (realm === 1 || now >= lateAt) candles.push([timestamp, 7, 10, 6, 9, 300, 9 + realm]);
     return Response.json({ interval: '1d', candles });
   });
@@ -513,7 +526,7 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   await checkNextWork();
   assert.deepEqual(requests.at(-1), { now: lateAt, realm: 0 });
   assert.equal(values.quoteCache.entries['0/16/5'].daily[date].vwap, 9);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, firstAt + REQUEST_INTERVAL_MS + twoHours);
 
   const sender = {
     id: extensionId, frameId: 0, documentId: 'warehouse', tab: { id: 10 },
@@ -537,6 +550,69 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   await settle();
   assert.equal(alarms.has(recoveryAlarm), false);
   assert.equal(requests.length, 4);
+});
+
+test('intraday queue gives closed retries priority, alternates realms and takes the oldest due grade', async t => {
+  const startedAt = Date.parse('2026-12-05T12:00:00Z');
+  let now = startedAt;
+  t.mock.method(Date, 'now', () => now);
+  const { date, todayDate, previousDate, timestamp } = tradingDay(now);
+  const products = qualities => [{ resource: 16, qualities }];
+  const keys = ['0/16/5', '0/16/6', '0/16/7', '1/16/5'];
+  const local = {
+    warehouseStock: {
+      playerId: 17, accountSince: now - DAY_MS,
+      companies: { 0: { companyId: 41 }, 1: { companyId: 42 } },
+      realms: {
+        0: { realm: 0, companyId: 41, products: products([5, 6, 7]), observedAt: now },
+        1: { realm: 1, companyId: 42, products: products([5]), observedAt: now },
+      },
+    },
+    quoteCache: {
+      format: 7, date,
+      entries: Object.fromEntries(keys.map(key => [key, { daily: Object.fromEntries(
+        [date, previousDate].map(day => [day, { status: 'price', vwap: 8, volume: 100 }]),
+      ) }])),
+    },
+  };
+  const closedRetry = local.quoteCache.entries['0/16/7'];
+  delete closedRetry.daily[date];
+  closedRetry.missing = { [date]: startedAt };
+  const session = { chartToken: 'fixture', intradayQuotes: readyIntraday(now - twoHours, keys) };
+  session.intradayQuotes.entries['0/16/6'].checkedAt -= 30 * 60_000;
+  const storage = values => ({
+    async get(keys) { return structuredClone(Object.fromEntries([keys].flat().map(key => [key, values[key]]))); },
+    async set(changes) { Object.assign(values, structuredClone(changes)); },
+  });
+  const { alarms, listener } = mockChrome(t, { local: storage(local), session: storage(session) });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.method, 'GET');
+    const [, realm, quality] = /\/market-chart\/fixture\/([01])\/16\/(\d+)\/1d\/$/.exec(url).map(Number);
+    requests.push([now, realm, quality]);
+    const price = 10 + realm + quality / 10;
+    return Response.json({ interval: '1d', candles: [
+      [timestamp, price, price, price, price, 300, price],
+      [timestamp + 86_400, price, price, price, price, 100, price],
+    ] });
+  });
+
+  await import('../src/worker.js?intraday-priority');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [[startedAt, 0, 7]]);
+  for (const [step, realm, grade] of [[1, 1, 5], [2, 0, 6], [3, 0, 5]]) {
+    now = startedAt + step * REQUEST_INTERVAL_MS;
+    const alarm = alarms.get(workAlarm);
+    assert.equal(alarm?.scheduledTime, now);
+    alarms.delete(workAlarm);
+    await listener.alarm(alarm);
+    assert.deepEqual(requests.at(-1), [now, realm, grade]);
+  }
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, startedAt + twoHours);
+  assert.equal(session.intradayQuotes.entries['0/16/6'].quote.vwap, 10.6);
+  assert.equal(local.quoteCache.entries['0/16/6'].daily[todayDate], undefined);
+  assert.equal(local.quoteCache.entries['0/16/7'].daily[date].vwap, 10.7);
+
 });
 
 test('refreshes current stock, a non-stock incoming offer and former stock through the same queue', async t => {
@@ -563,7 +639,7 @@ test('refreshes current stock, a non-stock incoming offer and former stock throu
       }])),
     },
   };
-  const session = { chartToken: 'fixture' };
+  const session = { chartToken: 'fixture', intradayQuotes: readyIntraday(now, ['0/16/5', '0/16/6', '1/16/5']) };
   const storage = values => ({
     async get(keys) { return structuredClone(Object.fromEntries([keys].flat().map(key => [key, values[key]]))); },
     async set(changes) { Object.assign(values, structuredClone(changes)); },
@@ -579,7 +655,9 @@ test('refreshes current stock, a non-stock incoming offer and former stock throu
     }
     const [, realm, quality] = /\/market-chart\/fixture\/([01])\/16\/(\d+)\/1d\/$/.exec(url).map(Number);
     requests.push({ at: now, realm, resource: 16, quality });
-    return Response.json({ interval: '1d', candles: [candle(day.timestamp, 9.5 + realm)] });
+    return Response.json({ interval: '1d', candles: [
+      candle(day.timestamp, 9.5 + realm), candle(day.timestamp + 86_400, 10 + realm),
+    ] });
   });
 
   let tabOpen = false;
@@ -657,7 +735,7 @@ test('refreshes current stock, a non-stock incoming offer and former stock throu
   tabOpen = false;
   await fire(workAlarm, slot(4));
   assert.equal(local.quoteCache.entries['0/16/6'].daily[day.date].vwap, 9.5);
-  assert.equal(alarms.has(workAlarm), false);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, slot(0) + twoHours);
   assert.deepEqual(requests.slice(1), [
     { at: slot(1), stage: 'token' },
     { at: slot(2), realm: 1, resource: 16, quality: 5 },

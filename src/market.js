@@ -2,10 +2,12 @@ import './dates.js';
 
 export const GAME_ORIGIN = 'https://www.simcompanies.com';
 export const REQUEST_INTERVAL_MS = 5 * 60_000;
+export const INTRADAY_PRICE_REFRESH_MS = 2 * 60 * 60_000;
 export const { DAY_MS, tradingDay } = globalThis.scwvDates;
 const { DAY_SECONDS, isoDate, utcTimestamp } = globalThis.scwvDates;
 const ERROR_RETRY_MS = 30 * 60_000;
 const LATE_CANDLE_RECHECK_MS = 60 * 60_000;
+const INTRADAY_RECHECK_MS = 60 * 60_000;
 const DISPATCH_WINDOW_MS = 5_000;
 const CACHE_FORMAT = 7;
 const SESSION_CHART_LIMIT = 128;
@@ -66,6 +68,33 @@ function readDaily(quote) {
       (volume === undefined || (Number.isFinite(volume) && volume > 0))) {
     return dailyQuote(volume, vwap, savedSources.includes(source) ? source : undefined);
   }
+}
+
+function intradayEntries(stored, date) {
+  return stored?.date === date ? record(stored.entries) : {};
+}
+
+function readIntraday(entry) {
+  const { checkedAt, observedAt, attempts, quote, invalid } = record(entry);
+  return {
+    checkedAt: isTime(checkedAt) ? checkedAt : undefined,
+    observedAt: isTime(observedAt) ? observedAt : 0,
+    attempts: Number.isInteger(attempts) && attempts >= 0 && attempts <= 2 ? attempts : 0,
+    quote: readDaily(quote),
+    invalid: invalid === true,
+  };
+}
+
+// A request that started before midnight can only confirm days that were already closed at dispatch.
+function readChart(data, day) {
+  const today = day.timestamp + DAY_SECONDS;
+  const decoded = decodeDailySeries(data, today, 0);
+  if (!decoded) return;
+  return {
+    ...decoded,
+    today: decoded.series.find(([time]) => time === today),
+    series: decoded.series.filter(([time]) => time < today),
+  };
 }
 
 function saveCandles(daily, series, day, source) {
@@ -230,10 +259,51 @@ function requestFailure(stage, result, recoverInWorker) {
 export function createQuoteService({ local, session, clock = Date.now }) {
   let pending = Promise.resolve();
   let pendingReservation;
+  const unsavedCharts = {};
+
+  async function flushSessionCharts() {
+    const changes = { ...unsavedCharts };
+    if (!Object.keys(changes).length) return;
+    // Keep usable data and retry accounting during a temporary session write failure.
+    try {
+      await session.set(changes);
+    } catch {
+      return;
+    }
+    for (const key of Object.keys(changes)) delete unsavedCharts[key];
+  }
+
+  async function readSession(keys) {
+    return { ...await session.get(keys), ...unsavedCharts };
+  }
 
   function writeContractCharts(contractCharts) {
-    // A session storage failure should not prevent saving the warehouse's daily quotes.
-    return session.set({ contractCharts }).catch(() => {});
+    unsavedCharts.contractCharts = contractCharts;
+    return flushSessionCharts();
+  }
+
+  async function saveIntraday(entries, key, { day, startedAt, decoded, source }) {
+    if (day.todayDate !== tradingDay(clock()).todayDate) return entries;
+    const previous = readIntraday(entries[key]);
+    const found = decoded?.today;
+    const invalid = !decoded || damagedDate(decoded, day.todayDate) || decoded.unknownDate;
+    if (source === 'native' && !found && !invalid) return entries;
+    const replace = found && startedAt >= previous.observedAt;
+    if (!replace && startedAt < previous.checkedAt) return entries;
+    const quote = replace ? dailyQuote(found[1], found[2], source) : previous.quote;
+    const checkedAvailability = source === 'automatic' && (found || !invalid);
+    const attempts = quote?.status === 'price' ? 0 : Math.min(2, previous.attempts + Number(Boolean(checkedAvailability)));
+    const updated = {
+      ...entries,
+      [key]: {
+        quote, checkedAt: Math.max(startedAt, previous.checkedAt ?? 0),
+        observedAt: replace ? startedAt : previous.observedAt,
+        attempts, invalid: !quote && Boolean(invalid),
+      },
+    };
+    unsavedCharts.intradayQuotes = { date: day.todayDate, entries: updated };
+    await flushSessionCharts();
+    return updated;
   }
 
   async function preserveContractMatches(charts, matches) {
@@ -279,10 +349,14 @@ export function createQuoteService({ local, session, clock = Date.now }) {
   }
 
   async function load(context) {
-    const { realm, request, recover, background, autoFetch = Boolean(request), products = [context], contracts } = context;
+    const {
+      realm, request, recover, background, autoFetch = Boolean(request), products = [context], contracts, includeToday,
+      intradayPriceRefreshMs = INTRADAY_PRICE_REFRESH_MS,
+    } = context;
     const grades = products.flatMap(({ resource, qualities }) => qualities.map(quality => ({ resource, quality })));
     const targets = day => contracts ?? grades.flatMap(grade =>
-      [day.date, day.previousDate].map(date => ({ ...grade, date })));
+      (includeToday ? [day.todayDate, day.date, day.previousDate] : [day.date, day.previousDate])
+        .map(date => ({ ...grade, date })));
     if (realm === 2) {
       const day = tradingDay(clock());
       return {
@@ -290,19 +364,27 @@ export function createQuoteService({ local, session, clock = Date.now }) {
         refreshAt: day.nextDay,
         latestRefreshAt: day.nextDay,
         backfillRefreshAt: day.nextDay,
+        intradayRefreshAt: day.nextDay,
+        intradayDueAt: day.nextDay,
         quotes: targets(day).map(target => ({ ...target, status: 'unsupported' })),
       };
     }
 
-    if (request) await flushReservation();
+    if (request) {
+      await flushReservation();
+      await flushSessionCharts();
+    }
     const sessionKeys = ['chartToken', 'tokenError'];
     if (request || contracts) sessionKeys.push('contractCharts');
+    if (request || contracts || includeToday) sessionKeys.push('intradayQuotes');
     const [storage, sessionData] = await Promise.all([
       local.get(['quoteCache', 'nextRequestAt', 'lastBackgroundRealm']),
-      session.get(sessionKeys),
+      readSession(sessionKeys),
     ]);
     const now = clock();
     let day = tradingDay(now);
+    let liveDate = day.todayDate;
+    let intraday = intradayEntries(sessionData.intradayQuotes, liveDate);
     let cache = readCache(storage.quoteCache, day);
     const key = ({ resource, quality }) => `${realm}/${resource}/${quality}`;
     const entryFor = target => cache.entries[key(target)] ?? { daily: {} };
@@ -315,7 +397,11 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     function historyFor(target) {
       return contracts && contractCharts[key(target)];
     }
+    function liveFor(target) {
+      return readIntraday(day.todayDate === liveDate ? intraday[key(target)] : undefined);
+    }
     function savedQuote(target, entry) {
+      if (target.date === day.todayDate) return liveFor(target).quote;
       if (entry.daily[target.date]) return entry.daily[target.date];
       const chart = historyFor(target);
       return readPoint(chart?.points?.[target.date], chart?.source);
@@ -332,8 +418,17 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     }
     function scheduleFor(target, entry) {
       const { failure, missing } = entry;
-      if (target.date > day.date || savedQuote(target, entry) || exhausted(target, entry) ||
-          tokenError?.status === 'sign-in' || (failure && failure.retryAt === undefined)) return;
+      if (target.date > day.todayDate || tokenError?.status === 'sign-in' || (failure && failure.retryAt === undefined)) return;
+      if (target.date === day.todayDate) {
+        const live = liveFor(target);
+        const priced = live.quote?.status === 'price';
+        if (!priced && live.attempts >= 2) return;
+        const interval = priced ? intradayPriceRefreshMs : INTRADAY_RECHECK_MS;
+        const dueAt = Math.max(live.checkedAt === undefined ? 0 : live.checkedAt + interval,
+          failure?.retryAt ?? 0);
+        return { priority: 3, dueAt, retryAt: Math.max(nextRequestAt, tokenRetryAt, dueAt) };
+      }
+      if (savedQuote(target, entry) || exhausted(target, entry)) return;
       const recheckAt = missing?.[target.date];
       const invalidAt = invalidRetryAt(target, entry);
       const priority = failure || recheckAt !== undefined || invalidAt !== undefined ? 2 : target.date === day.date ? 0 : 1;
@@ -404,7 +499,15 @@ export function createQuoteService({ local, session, clock = Date.now }) {
         day = tradingDay(result.startedAt);
         cache = readCache(cache, day);
         const existing = entryFor(target);
-        const decoded = result.status === 200 && !result.issue && decodeDailySeries(result.data, day.timestamp, 0);
+        const chartAvailable = result.status === 200 && !result.issue;
+        const decoded = chartAvailable ? readChart(result.data, day) : undefined;
+        if (day.todayDate !== liveDate) {
+          liveDate = day.todayDate;
+          intraday = {};
+        }
+        if (chartAvailable) {
+          intraday = await saveIntraday(intraday, key(target), { day, startedAt: result.startedAt, decoded, source: 'automatic' });
+        }
         const { daily, missing = {}, invalidDates = {} } = existing;
         const retryAt = Math.max(nextRequestAt, result.startedAt + ERROR_RETRY_MS);
         let failure;
@@ -464,14 +567,28 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     let latestRefreshAt = day.nextDay;
     let backfillRefreshAt = day.nextDay;
     let retryDueAt = day.nextDay;
+    let intradayRefreshAt = day.nextDay;
+    let intradayDueAt = day.nextDay;
     let refreshAt = day.nextDay;
     const waiting = autoFetch ? 'queued' : 'cache-only';
     const matches = new Map();
     const quotes = targets(day).map(target => {
       const entry = entryFor(target);
       const { date } = target;
-      if (date > day.date) return { ...target, status: 'await-close' };
+      if (date > day.todayDate) return { ...target, status: 'await-close' };
       const saved = savedQuote(target, entry);
+      const schedule = scheduleFor(target, entry);
+      const retryAt = autoFetch ? schedule?.retryAt : undefined;
+      if (retryAt !== undefined) {
+        if (schedule.priority === 0) latestRefreshAt = Math.min(latestRefreshAt, retryAt);
+        if (schedule.priority === 1) backfillRefreshAt = Math.min(backfillRefreshAt, retryAt);
+        if (schedule.priority === 2) retryDueAt = Math.min(retryDueAt, schedule.dueAt);
+        if (schedule.priority === 3) {
+          intradayRefreshAt = Math.min(intradayRefreshAt, retryAt);
+          if (retryAt <= snapshotAt) intradayDueAt = Math.min(intradayDueAt, schedule.dueAt);
+        }
+        refreshAt = Math.min(refreshAt, retryAt);
+      }
       if (saved) {
         const pinned = historyFor(target)?.pinned;
         if (contracts && date < day.previousDate && !(Array.isArray(pinned) && pinned.includes(date))) {
@@ -479,17 +596,13 @@ export function createQuoteService({ local, session, clock = Date.now }) {
           if (!matches.has(id)) matches.set(id, {});
           matches.get(id)[date] = [saved.volume, saved.vwap ?? null, saved.source ?? null];
         }
-        return { ...target, ...saved };
-      }
-      const schedule = scheduleFor(target, entry);
-      const retryAt = autoFetch ? schedule?.retryAt : undefined;
-      if (retryAt !== undefined) {
-        if (schedule.priority === 0) latestRefreshAt = Math.min(latestRefreshAt, retryAt);
-        if (schedule.priority === 1) backfillRefreshAt = Math.min(backfillRefreshAt, retryAt);
-        if (schedule.priority === 2) retryDueAt = Math.min(retryDueAt, schedule.dueAt);
-        refreshAt = Math.min(refreshAt, retryAt);
+        return date === day.todayDate ? { ...target, ...saved, provisional: true } : { ...target, ...saved };
       }
       let error = tokenError?.status === 'sign-in' || (schedule && snapshotAt < tokenRetryAt) ? tokenError : entry.failure;
+      if (date === day.todayDate) {
+        if (!error && liveFor(target).invalid) error = quoteError('chart', { status: 200 }, 'schema');
+        return { ...target, status: error?.status ?? 'await-close', detail: error?.detail, retryAt };
+      }
       if (!error && invalidRetryAt(target, entry) !== undefined) error = quoteError('chart', { status: 200 }, 'schema');
       const status = exhausted(target, entry) ? 'missing'
         : error?.status ?? (entry.missing?.[date] === undefined ? waiting : 'missing');
@@ -498,26 +611,28 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     if (matches.size) {
       if (request) await preserveContractMatches(contractCharts, matches);
       else void serialize(async () => {
-        const { contractCharts } = await session.get(['contractCharts']);
+        const { contractCharts } = await readSession(['contractCharts']);
         await preserveContractMatches(record(contractCharts), matches);
       });
     }
     return {
-      date: day.date, refreshAt, latestRefreshAt, backfillRefreshAt, retryDueAt,
+      date: day.date, refreshAt, latestRefreshAt, backfillRefreshAt, retryDueAt, intradayRefreshAt, intradayDueAt,
       stage: chartToken ? 'chart' : 'token', quotes,
     };
   }
 
-  async function rememberNative({ realm, resource, quality, data }, requestDay) {
-    const decoded = decodeDailySeries(data, requestDay.timestamp, 0);
-    if (!decoded || (!decoded.series.length && !decoded.invalidDates.size)) return false;
-    const [stored, { contractCharts = {} }] = await Promise.all([
-      local.get(['quoteCache']), session.get(['contractCharts']),
+  async function rememberNative({ realm, resource, quality, data, startedAt }, requestDay) {
+    const decoded = readChart(data, requestDay);
+    if (!decoded || (!decoded.series.length && !decoded.today && !decoded.invalidDates.size && !decoded.unknownDate)) return false;
+    const [stored, { contractCharts = {}, intradayQuotes }] = await Promise.all([
+      local.get(['quoteCache']), readSession(['contractCharts', 'intradayQuotes']),
     ]);
     const day = tradingDay(clock());
     const cache = readCache(stored.quoteCache, day);
     const key = `${realm}/${resource}/${quality}`;
     const entry = cache.entries[key] ?? { daily: {} };
+    const intraday = intradayEntries(intradayQuotes, requestDay.todayDate);
+    const live = await saveIntraday(intraday, key, { day: requestDay, startedAt, decoded, source: 'native' });
     let changed = saveCandles(entry.daily, decoded.series, day, 'native');
     if (decoded.series.length) {
       await writeContractCharts(saveContractChart(record(contractCharts), key, decoded, { day, source: 'native' }));
@@ -531,7 +646,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
         changed = true;
       }
     }
-    if (!changed) return false;
+    if (!changed) return live !== intraday;
     for (const date of Object.keys(entry.missing ?? {})) {
       if (entry.daily[date]) delete entry.missing[date];
     }
@@ -576,6 +691,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     resumeAfterSignIn: (observedAt, accountChanged) => serialize(() => resumeAfterSignIn(observedAt, accountChanged)),
     pruneCache: () => serialize(async () => {
       await flushReservation();
+      await flushSessionCharts();
       const { quoteCache } = await local.get(['quoteCache']);
       const day = tradingDay(clock());
       if (quoteCache) {
@@ -585,9 +701,8 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     }),
     rememberNative: chart => {
       const now = clock();
-      const { startedAt } = chart;
-      const day = tradingDay(Number.isFinite(startedAt) && startedAt > 0 ? Math.min(startedAt, now) : now);
-      return serialize(() => rememberNative(chart, day));
+      const startedAt = Number.isFinite(chart.startedAt) && chart.startedAt > 0 ? Math.min(chart.startedAt, now) : now;
+      return serialize(() => rememberNative({ ...chart, startedAt }, tradingDay(startedAt)));
     },
   };
 }

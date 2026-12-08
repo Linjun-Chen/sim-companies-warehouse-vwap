@@ -238,8 +238,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   const displayedDays = quality => [...line(quality).querySelectorAll('.scwv-daily-quote')];
   const productSummary = quality => line(quality).querySelector('.scwv-product-summary');
   const productDetails = quality => line(quality).querySelector('.scwv-product-details');
-  const productToggle = quality => productSummary(quality).querySelector('.scwv-details-toggle');
-  const chart = quality => productSummary(quality).querySelector('a');
+  const chart = quality => line(quality).querySelector('a');
   window.eval(settingsScript);
   window.eval(datesScript);
   window.eval(i18nScript);
@@ -264,15 +263,12 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     assert.equal(chart(quality).getAttribute('href'), `/market/resource/16/chart/?realm=0&quality=${quality}`);
   }
   assert.equal(requests.length, 14);
-  assert.equal(productDetails(5).hidden, true);
-  assert.equal(productToggle(5).getAttribute('aria-controls'), productDetails(5).id);
-  assert.equal(productToggle(5).getAttribute('aria-expanded'), 'false');
-  assert.doesNotMatch(productSummary(5).textContent, /昨天 VWAP/);
+  for (const quality of [5, 6]) {
+    assert.equal(line(quality).querySelector('.scwv-details-toggle'), null);
+    assert.equal(productDetails(quality).hidden, false);
+    assert.equal(displayedDays(quality)[0].closest('[hidden]'), null);
+  }
   assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$8.500');
-  productToggle(5).click();
-  assert.equal(productDetails(5).hidden, false);
-  assert.equal(productToggle(5).getAttribute('aria-expanded'), 'true');
-  assert.equal(productDetails(6).hidden, true);
   assert.ok(requests.slice(1).every((request, index) => request.time - requests[index].time >= REQUEST_INTERVAL_MS));
 
   await storage.local.set({ discount: 5 });
@@ -325,6 +321,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     copy.click();
     return copy;
   };
+  copyFrom(productSummary(5), '$8.500');
   const yesterdayCopy = copyFrom(displayedDays(5)[0], '$8.500');
   assert.equal(yesterdayCopy.getAttribute('aria-label'), '复制折后价 $8.500');
   for (const type of ['keydown', 'keyup']) {
@@ -337,13 +334,13 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(gameKey.mock.callCount(), 0);
   copyFrom(displayedDays(5)[1], '$7.500');
   await settle();
-  assert.deepEqual(copiedPrices, ['8.500', '7.500']);
+  assert.deepEqual(copiedPrices, ['8.500', '8.500', '7.500']);
   assert.equal(displayedDays(5)[1].querySelector('output').textContent, '已复制');
   clipboardDenied = true;
   copyFrom(displayedDays(5)[0], '$8.500');
   await settle();
   assert.equal(displayedDays(5)[0].querySelector('output').textContent, '复制失败');
-  assert.deepEqual(copiedPrices, ['8.500', '7.500']);
+  assert.deepEqual(copiedPrices, ['8.500', '8.500', '7.500']);
   clipboardDenied = false;
   assert.equal(gameClick.mock.callCount(), 0);
   button(5).click();
@@ -451,9 +448,13 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.match(displayedDays(5)[1].textContent, /前天 折后/);
   assert.doesNotMatch(line(5).textContent, /UTC/);
   await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: { discounted: false } } });
-  assert.match(productSummary(5).textContent, /昨天VWAP \$8\.500/);
-  assert.equal(button(5), null);
+  await settle();
+  assert.equal(productSummary(5), null);
+  assert.equal(line(5).querySelector('.scwv-copy-price, .scwv-discount-trigger, .scwv-details-toggle'), null);
+  assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-24', '2026-11-23']);
+  assert.match(displayedDays(5)[1].textContent, /前天 VWAP \$7\.500/);
   assert.equal(chart(5).textContent, '日线');
+  assert.equal(chart(5).closest('.scwv-daily-quote'), displayedDays(5)[0]);
   await storage.local.set({ quoteSettings: {} });
   now = midnight;
   alarmListener(scheduledAlarms.get(midnightAlarm));

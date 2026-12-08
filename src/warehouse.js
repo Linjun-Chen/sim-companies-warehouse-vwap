@@ -597,7 +597,8 @@
     return link;
   }
 
-  function quoteSummary({ resource, quality, line, offer }, discount, base, panel, chart, incoming) {
+  function quoteSummary({ resource, quality, line, offer }, discount, base, chart, panel) {
+    const incoming = Boolean(panel);
     const { quote, label, title, message, date } = base;
     const summary = quoteGroup(`scwv-quote-summary ${incoming ? 'scwv-contract-summary-line' : 'scwv-product-summary'}`);
     summary.dataset.kind = 'summary';
@@ -634,9 +635,15 @@
     }
     if (discounted) actions.append(discountButton(resource, quality, discount, line));
     if (chart) actions.append(chart);
+    if (panel) actions.append(detailsToggle(panel));
+    summary.append(prices, actions);
+    return summary;
+  }
+
+  function detailsToggle(panel) {
     const toggle = document.createElement('button');
     toggle.type = 'button';
-    toggle.className = incoming ? 'scwv-details-toggle scwv-contract-details-toggle' : 'scwv-details-toggle';
+    toggle.className = 'scwv-details-toggle scwv-contract-details-toggle';
     toggle.textContent = text('contractQuoteDetails');
     toggle.setAttribute('aria-controls', panel.id);
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
@@ -646,9 +653,7 @@
       panel.hidden = !panel.hidden;
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
     });
-    actions.append(toggle);
-    summary.append(prices, actions);
-    return summary;
+    return toggle;
   }
 
   const hasCandle = quote => quote?.status === 'price' || quote?.status === 'no-trades';
@@ -721,6 +726,7 @@
     const rows = context.incoming?.rows ?? context.detail?.rows ?? overviewRows(context, day, quotes);
     const incoming = Boolean(context.incoming);
     const compact = incoming || Boolean(context.detail);
+    const summarized = incoming || (compact && display.discounted);
 
     for (const row of rows) {
       const { resource, quality, line, date: sentDate, sentAt, offer, seller, total } = row;
@@ -798,7 +804,7 @@
           nextRead.textContent = text('nextRead', timeText(quote.retryAt));
           meta.append(nextRead);
         }
-        if (index === 0 && showChart && !compact) {
+        if (index === 0 && showChart && !summarized) {
           meta.append(chartLink({ realm: context.realm, resource }, quality, text));
         }
         if (compact) {
@@ -822,16 +828,23 @@
 
       const identity = JSON.stringify([location.pathname, context.realm, resource, quality, seller, sentAt, offer, total]);
       const sameQuote = pill.dataset.identity === identity;
-      const previous = pill.querySelector('.scwv-quote-details');
-      const panel = quoteGroup(`scwv-quote-details ${incoming ? 'scwv-contract-details' : 'scwv-product-details'}`);
-      panel.id = previous?.id ?? `scwv-quote-details-${++nextDetailsId}`;
-      panel.hidden = !sameQuote || previous?.hidden !== false;
       pill.dataset.identity = identity;
+      if (!summarized) {
+        show(pill, children, JSON.stringify([identity, ...renderKey]), sameQuote);
+        continue;
+      }
+
+      const panel = quoteGroup(`scwv-quote-details ${incoming ? 'scwv-contract-details' : 'scwv-product-details'}`);
+      if (incoming) {
+        const previous = pill.querySelector('.scwv-contract-details');
+        panel.id = previous?.id ?? `scwv-quote-details-${++nextDetailsId}`;
+        panel.hidden = !sameQuote || previous?.hidden !== false;
+      }
       const base = reference ?? {
         ...days[0], title: children[0].title, message: children[0].querySelector('.scwv-status')?.textContent,
       };
       const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
-      const summary = quoteSummary(row, discount, base, panel, chart, incoming);
+      const summary = quoteSummary(row, discount, base, chart, incoming ? panel : null);
       panel.append(...children);
       show(pill, [summary, panel], JSON.stringify([identity, base.title, summary.textContent, ...renderKey]), sameQuote);
     }

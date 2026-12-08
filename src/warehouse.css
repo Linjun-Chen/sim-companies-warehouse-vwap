@@ -265,6 +265,11 @@
   padding: 0.15em 0.45em;
 }
 
+.scwv-product-summary {
+  background: var(--scwv-highlight);
+  border-radius: 0.22em;
+}
+
 .scwv-summary-prices {
   gap: 0.15em 0.55em;
   overflow-wrap: anywhere;
@@ -368,6 +373,11 @@
   justify-content: flex-end;
   margin-inline-start: auto;
   max-inline-size: 100%;
+}
+
+.scwv-product-quote .scwv-quote-meta {
+  justify-content: flex-start;
+  margin-inline-start: 0;
 }
 
 .scwv-compact-quote .scwv-quote-date {

@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Tylko otwarty produkt"},
   "showOverview": {"message":"Pokazuj ceny w przeglądzie magazynu"},
   "localizedNumbers": {"message":"Używaj formatu liczb wybranego języka"},
-  "priorReference": {"message":"Cena referencyjna sprzed dwóch dni"}
+  "priorReference": {"message":"Cena referencyjna sprzed dwóch dni"},
+  "quoteBasePrice": {"message":"VWAP rynku"},
+  "quoteDiscountedPrice": {"message":"Cena po rabacie"},
+  "quoteBasedOn": {"message":"Dane z {0}"}
 }

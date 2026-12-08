@@ -261,18 +261,29 @@
 }
 
 .scwv-quote-summary {
-  gap: 0.16em 0.85em;
+  gap: 0.12em 0.65em;
   padding: 0.15em 0.45em;
 }
 
 .scwv-product-summary {
   background: var(--scwv-highlight);
   border-radius: 0.22em;
+  justify-content: space-between;
+}
+
+.scwv-product-summary > .scwv-summary-prices {
+  flex-basis: 100%;
 }
 
 .scwv-summary-prices {
   gap: 0.15em 0.55em;
   overflow-wrap: anywhere;
+}
+
+.scwv-summary-prices .scwv-market-price,
+.scwv-summary-prices .scwv-discounted-price {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .scwv-compact-quote :is(.scwv-market-price b, .scwv-copy-price) {
@@ -289,7 +300,7 @@
   gap: 0.15em 0.58em;
 }
 
-.scwv-summary-actions a,
+.scwv-quote .scwv-summary-actions :is(a, a:visited),
 .scwv-quote .scwv-details-toggle {
   color: inherit;
   font: inherit;
@@ -386,6 +397,7 @@
 
 .scwv-summary-prices > .scwv-quote-date {
   font-size: 0.88em;
+  color: color-mix(in srgb, currentColor 85%, transparent);
 }
 
 .scwv-compact-quote .scwv-status,

@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Nur geöffnetes Produkt"},
   "showOverview": {"message":"Preise in der Lagerübersicht anzeigen"},
   "localizedNumbers": {"message":"Zahlenformat der gewählten Sprache verwenden"},
-  "priorReference": {"message":"Referenzpreis von vorgestern"}
+  "priorReference": {"message":"Referenzpreis von vorgestern"},
+  "quoteBasePrice": {"message":"Markt-VWAP"},
+  "quoteDiscountedPrice": {"message":"Preis nach Abschlag"},
+  "quoteBasedOn": {"message":"Basis {0}"}
 }

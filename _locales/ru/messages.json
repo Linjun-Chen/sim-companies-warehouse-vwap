@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Только открытый товар"},
   "showOverview": {"message":"Показывать цены в обзоре склада"},
   "localizedNumbers": {"message":"Использовать формат чисел выбранного языка"},
-  "priorReference": {"message":"Ориентир по цене позавчера"}
+  "priorReference": {"message":"Ориентир по цене позавчера"},
+  "quoteBasePrice": {"message":"Рыночный VWAP"},
+  "quoteDiscountedPrice": {"message":"Цена со скидкой"},
+  "quoteBasedOn": {"message":"Данные за {0}"}
 }

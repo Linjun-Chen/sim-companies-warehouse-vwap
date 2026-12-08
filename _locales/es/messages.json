@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Solo el producto abierto"},
   "showOverview": {"message":"Mostrar precios en la vista general del almacén"},
   "localizedNumbers": {"message":"Usar el formato numérico del idioma elegido"},
-  "priorReference": {"message":"Referencia de anteayer"}
+  "priorReference": {"message":"Referencia de anteayer"},
+  "quoteBasePrice": {"message":"VWAP del mercado"},
+  "quoteDiscountedPrice": {"message":"Precio con descuento"},
+  "quoteBasedOn": {"message":"Datos del {0}"}
 }

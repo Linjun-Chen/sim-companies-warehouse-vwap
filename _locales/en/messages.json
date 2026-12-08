@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Open product only"},
   "showOverview": {"message":"Quotes on the warehouse overview"},
   "localizedNumbers": {"message":"Use local number formatting"},
-  "priorReference": {"message":"Reference from two days ago"}
+  "priorReference": {"message":"Reference from two days ago"},
+  "quoteBasePrice": {"message":"Market VWAP"},
+  "quoteDiscountedPrice": {"message":"After discount"},
+  "quoteBasedOn": {"message":"Based on {0}"}
 }

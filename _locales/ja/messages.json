@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"開いている商品のみ"},
   "showOverview": {"message":"倉庫一覧に価格を表示"},
   "localizedNumbers": {"message":"選択した言語の数値形式を使う"},
-  "priorReference": {"message":"一昨日の参考価格"}
+  "priorReference": {"message":"一昨日の参考価格"},
+  "quoteBasePrice": {"message":"市場 VWAP"},
+  "quoteDiscountedPrice": {"message":"割引後価格"},
+  "quoteBasedOn": {"message":"基準日 {0}"}
 }

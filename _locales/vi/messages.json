@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Chỉ sản phẩm đang mở"},
   "showOverview": {"message":"Hiển thị giá trong phần tổng quan kho hàng"},
   "localizedNumbers": {"message":"Dùng định dạng số của ngôn ngữ đã chọn"},
-  "priorReference": {"message":"Giá tham chiếu hôm kia"}
+  "priorReference": {"message":"Giá tham chiếu hôm kia"},
+  "quoteBasePrice": {"message":"VWAP thị trường"},
+  "quoteDiscountedPrice": {"message":"Giá sau giảm"},
+  "quoteBasedOn": {"message":"Dữ liệu ngày {0}"}
 }

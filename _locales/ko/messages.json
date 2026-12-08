@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"열려 있는 상품만"},
   "showOverview": {"message":"창고 목록에 가격 표시"},
   "localizedNumbers": {"message":"선택한 언어의 숫자 형식 사용"},
-  "priorReference": {"message":"그저께 참고가"}
+  "priorReference": {"message":"그저께 참고가"},
+  "quoteBasePrice": {"message":"시장 VWAP"},
+  "quoteDiscountedPrice": {"message":"할인 적용가"},
+  "quoteBasedOn": {"message":"기준일 {0}"}
 }

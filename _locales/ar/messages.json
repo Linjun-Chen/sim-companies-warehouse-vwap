@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"المنتج المفتوح فقط"},
   "showOverview": {"message":"عرض الأسعار في نظرة عامة على المستودع"},
   "localizedNumbers": {"message":"استخدام تنسيق الأرقام للغة المختارة"},
-  "priorReference": {"message":"سعر مرجعي من أول أمس"}
+  "priorReference": {"message":"سعر مرجعي من أول أمس"},
+  "quoteBasePrice": {"message":"متوسط سعر السوق (VWAP)"},
+  "quoteDiscountedPrice": {"message":"السعر بعد الخصم"},
+  "quoteBasedOn": {"message":"استنادًا إلى {0}"}
 }

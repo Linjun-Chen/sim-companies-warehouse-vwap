@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"Yalnızca açık ürün"},
   "showOverview": {"message":"Depo özetinde fiyatları göster"},
   "localizedNumbers": {"message":"Seçili dilin sayı biçimini kullan"},
-  "priorReference": {"message":"Dünden önceki günün referans fiyatı"}
+  "priorReference": {"message":"Dünden önceki günün referans fiyatı"},
+  "quoteBasePrice": {"message":"Piyasa VWAP"},
+  "quoteDiscountedPrice": {"message":"İndirimli fiyat"},
+  "quoteBasedOn": {"message":"{0} verilerine göre"}
 }

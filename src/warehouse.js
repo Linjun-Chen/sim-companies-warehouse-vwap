@@ -247,8 +247,10 @@
     node.replaceChildren(...children);
     node.dataset.rendered = key;
     if (control) {
+      const summary = node.querySelector('.scwv-product-summary');
       const replacement = [...node.querySelectorAll(rowSelector)].find(child => child.dataset.date === row.dataset.date &&
-        child.dataset.kind === row.dataset.kind);
+        child.dataset.kind === row.dataset.kind)
+        ?? (summary?.dataset.sourceDate === row.dataset.date ? summary : null);
       (replacement?.querySelector(control) ?? node.querySelector(disclosure))?.focus({ preventScroll: true });
     }
   }
@@ -480,8 +482,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'scwv-discount-trigger';
-    button.dir = 'ltr';
-    button.textContent = `${discount}%`;
+    button.textContent = text('discountApplied', discount);
     button.title = text('editDiscounts');
     button.setAttribute('aria-label', `${text('editDiscounts')} · Q${quality} · ${text('discountApplied', discount)}`);
     button.setAttribute('aria-haspopup', 'dialog');
@@ -527,11 +528,17 @@
     return group;
   }
 
-  function quoteDate(date) {
+  function quoteDate(date, basis = false) {
     const stamp = document.createElement('small');
     stamp.className = 'scwv-quote-date';
-    stamp.dir = 'ltr';
-    stamp.textContent = `${date} UTC`;
+    if (basis) {
+      const value = `${date} UTC`;
+      const isolated = direction(language) === 'rtl' ? `\u2066${value}\u2069` : value;
+      stamp.textContent = text('quoteBasedOn', isolated);
+    } else {
+      stamp.dir = 'ltr';
+      stamp.textContent = `${date} UTC`;
+    }
     return stamp;
   }
 
@@ -568,11 +575,10 @@
     const prices = quoteGroup('scwv-prices');
     if (quote?.status === 'price') {
       const reference = quote.vwap * (1 - discount / 100);
+      if (preferences.display.vwap) prices.append(textPart(text('quoteBasePrice'), priceText(quote.vwap)));
       const comparison = quoteGroup('scwv-comparison');
       comparison.textContent = referenceComparison(offer, Number(priceText(reference, true)), label === 'priorReference');
-      const reduction = document.createElement('small');
-      reduction.textContent = text('discountApplied', discount);
-      prices.append(discountedPart(null, reference), reduction, comparison);
+      prices.append(discountedPart(text('quoteDiscountedPrice'), reference), comparison);
     } else {
       const status = document.createElement('span');
       status.className = 'scwv-status';
@@ -580,7 +586,7 @@
       prices.append(status);
     }
     const meta = quoteGroup('scwv-quote-meta');
-    if (preferences.display.date) meta.append(quoteDate(date));
+    if (preferences.display.date) meta.append(quoteDate(date, true));
     appendQuoteDetails(row, label, prices, meta);
     return row;
   }
@@ -602,41 +608,39 @@
     const { quote, label, title, message, date } = base;
     const summary = quoteGroup(`scwv-quote-summary ${incoming ? 'scwv-contract-summary-line' : 'scwv-product-summary'}`);
     summary.dataset.kind = 'summary';
+    summary.dataset.sourceDate = date ?? '';
     const { discounted, vwap } = preferences.display;
     const prices = quoteGroup('scwv-summary-prices');
     const heading = quoteGroup('scwv-quote-period');
     heading.textContent = text(label);
     heading.title = title;
-    prices.append(heading);
     const actions = quoteGroup('scwv-summary-actions');
     if (quote?.status === 'price') {
+      if (vwap) prices.append(textPart(text('quoteBasePrice'), priceText(quote.vwap)));
       const difference = quoteGroup('scwv-comparison');
       if (discounted) {
         const reference = quote.vwap * (1 - discount / 100);
-        prices.append(discountedPart(null, reference));
+        prices.append(discountedPart(text('quoteDiscountedPrice'), reference));
         if (incoming) {
           const rounded = Number(priceText(reference, true));
           difference.textContent = referenceComparison(offer, rounded, true);
           difference.title = referenceComparison(offer, rounded, label === 'priorReference');
         }
-      } else {
-        if (vwap) prices.append(textPart('VWAP', priceText(quote.vwap)));
-        if (incoming) {
-          difference.textContent = contractComparison(offer, quote.vwap, true);
-          difference.title = contractComparison(offer, quote.vwap);
-        }
+      } else if (incoming) {
+        difference.textContent = contractComparison(offer, quote.vwap, true);
+        difference.title = contractComparison(offer, quote.vwap);
       }
       if (incoming) prices.append(difference);
-      if (label === 'priorReference' && preferences.display.date) prices.append(quoteDate(date));
     } else {
       const status = quoteGroup('scwv-status');
       status.textContent = message;
       prices.append(status);
     }
+    if (date && preferences.display.date) prices.append(quoteDate(date, discounted));
     if (discounted) actions.append(discountButton(resource, quality, discount, line));
     if (chart) actions.append(chart);
     if (panel) actions.append(detailsToggle(panel));
-    summary.append(prices, actions);
+    summary.append(heading, actions, prices);
     return summary;
   }
 
@@ -769,7 +773,7 @@
 
         if (quote?.status === 'price') {
           if (display.vwap) {
-            const caption = compact ? 'VWAP' : text(`${label}Vwap`);
+            const caption = compact ? text('quoteBasePrice') : text(`${label}Vwap`);
             prices.append(textPart(caption, priceText(quote.vwap)));
           }
           if (sent) {
@@ -778,8 +782,8 @@
             prices.append(comparison);
           }
           if (display.discounted) {
-            const caption = sent ? text('contractReference')
-              : display.vwap || compact ? text('discounted') : `${text(label)} · ${text('discounted')}`;
+            const afterDiscount = text('quoteDiscountedPrice');
+            const caption = display.vwap || compact ? afterDiscount : `${text(label)} · ${afterDiscount}`;
             prices.append(discountedPart(caption, quote.vwap * (1 - discount / 100), edit));
           }
           title.push(text(quote.source === 'native' ? 'nativeSource' : 'officialSource'), text('discountApplied', discount));
@@ -845,8 +849,11 @@
       };
       const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
       const summary = quoteSummary(row, discount, base, chart, incoming ? panel : null);
-      panel.append(...children);
-      show(pill, [summary, panel], JSON.stringify([identity, base.title, summary.textContent, ...renderKey]), sameQuote);
+      const detailRows = incoming || base.quote?.status !== 'price'
+        ? children : children.filter(child => child.dataset.date !== base.date);
+      panel.append(...detailRows);
+      show(pill, detailRows.length ? [summary, panel] : [summary],
+        JSON.stringify([identity, base.title, summary.textContent, ...renderKey]), sameQuote);
     }
   }
 

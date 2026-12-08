@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"僅目前開啟的商品"},
   "showOverview": {"message":"在倉庫總覽顯示報價"},
   "localizedNumbers": {"message":"使用所選語言的數字格式"},
-  "priorReference": {"message":"前天參考價"}
+  "priorReference": {"message":"前天參考價"},
+  "quoteBasePrice": {"message":"市價 VWAP"},
+  "quoteDiscountedPrice": {"message":"折後價"},
+  "quoteBasedOn": {"message":"基準日 {0}"}
 }

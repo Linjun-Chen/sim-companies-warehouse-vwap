@@ -124,5 +124,8 @@
   "scopeDetail": {"message":"只读打开的商品"},
   "showOverview": {"message":"在仓库总览显示报价"},
   "localizedNumbers": {"message":"使用所选语言的数字格式"},
-  "priorReference": {"message":"前天参考价"}
+  "priorReference": {"message":"前天参考价"},
+  "quoteBasePrice": {"message":"市价 VWAP"},
+  "quoteDiscountedPrice": {"message":"折后价"},
+  "quoteBasedOn": {"message":"基准日 {0}"}
 }

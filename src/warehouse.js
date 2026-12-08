@@ -47,6 +47,7 @@
   let observer;
   let scanTimer;
   let refreshTimer;
+  let nextDetailsId = 0;
 
   function clearQuotes() {
     overview?.remove();
@@ -126,8 +127,7 @@
     return null;
   }
 
-  function contractDate(total, latestDay) {
-    const value = total.querySelector('time[datetime]')?.dateTime ?? '';
+  function contractDate(value, latestDay) {
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
         !Number.isFinite(utcTimestamp(value.slice(0, 10)))) return;
     const day = Math.floor(Date.parse(value) / (DAY_SECONDS * 1000)) * DAY_SECONDS;
@@ -185,8 +185,12 @@
       const sellerRealm = Number(company[1]);
       realm ??= sellerRealm;
       if (realm !== sellerRealm) continue;
-      const date = contractDate(total, latestDay);
-      rows.push({ resource, quality, line, date, offer: readOfferPrice(price) });
+      const sentAt = total.querySelector('time[datetime]')?.dateTime ?? '';
+      const date = contractDate(sentAt, latestDay);
+      rows.push({
+        resource, quality, line, date, sentAt, offer: readOfferPrice(price),
+        seller: seller.pathname, total: total.querySelector(':scope > b')?.textContent,
+      });
       if (date) targets.set(`${resource}/${quality}/${date}`, { resource, quality, date });
       if (!gradesByProduct.has(resource)) gradesByProduct.set(resource, new Set());
       const grades = gradesByProduct.get(resource);
@@ -232,17 +236,20 @@
     return { id, realm, detail, isOverview, incoming, products, autoFetch };
   }
 
-  function show(node, children, key) {
+  function show(node, children, key, restoreFocus = true) {
     if (node.dataset.rendered === key) return;
     const active = document.activeElement;
-    const row = node.contains(active) && active.closest('.scwv-daily-quote');
-    const control = row && ['.scwv-copy-price', '.scwv-discount-trigger', 'a'].find(selector => active.matches(selector));
+    const rowSelector = '.scwv-daily-quote, .scwv-contract-summary-line';
+    const row = restoreFocus && node.contains(active) && active.closest(rowSelector);
+    const disclosure = '.scwv-contract-details-toggle';
+    const control = row && ['.scwv-copy-price', '.scwv-discount-trigger', 'a', disclosure]
+      .find(selector => active.matches(selector));
     node.replaceChildren(...children);
     node.dataset.rendered = key;
     if (control) {
-      const replacement = children.find(child => child.dataset.date === row.dataset.date &&
+      const replacement = [...node.querySelectorAll(rowSelector)].find(child => child.dataset.date === row.dataset.date &&
         child.dataset.kind === row.dataset.kind);
-      replacement?.querySelector(control)?.focus({ preventScroll: true });
+      (replacement?.querySelector(control) ?? node.querySelector(disclosure))?.focus({ preventScroll: true });
     }
   }
 
@@ -323,9 +330,15 @@
     return percentageFormats.get(locale).format(Math.abs(ratio));
   }
 
-  function contractComparison(offer, vwap) {
+  function compactComparison(difference, amount = percentageText(difference)) {
+    if (difference === 0) return text('contractSummaryEqual');
+    return text(difference > 0 ? 'contractSummaryAbove' : 'contractSummaryBelow', amount);
+  }
+
+  function contractComparison(offer, vwap, compact = false) {
     if (offer === undefined) return text('contractPriceUnknown');
     const difference = Math.round((offer / vwap - 1) * 10_000) / 10_000;
+    if (compact) return compactComparison(difference);
     if (difference === 0) return text('contractAtMarket');
     const percentage = percentageText(difference);
     if (difference > 0) return text('contractAbove', percentage);
@@ -336,11 +349,14 @@
     return `${description}（${folds} 折）`;
   }
 
-  function referenceComparison(offer, reference) {
+  function referenceComparison(offer, reference, compact = false) {
     if (offer === undefined) return text('contractPriceUnknown');
-    if (reference === 0) return offer === 0 ? text('contractAtReference')
-      : text('contractAboveReference', priceText(offer));
+    if (reference === 0) {
+      if (compact) return compactComparison(offer, priceText(offer));
+      return offer === 0 ? text('contractAtReference') : text('contractAboveReference', priceText(offer));
+    }
     const difference = Math.round((offer / reference - 1) * 10_000) / 10_000;
+    if (compact) return compactComparison(difference);
     if (difference === 0) return text('contractAtReference');
     return text(difference > 0 ? 'contractAboveReference' : 'contractBelowReference', percentageText(difference));
   }
@@ -564,6 +580,52 @@
     return link;
   }
 
+  function contractSummary({ resource, quality, line, offer }, discount, quote, detail, panel, chart) {
+    const summary = quoteGroup('scwv-contract-summary-line');
+    summary.dataset.kind = 'contractSummary';
+    const { discounted, vwap } = preferences.display;
+    const prices = quoteGroup('scwv-contract-summary-prices');
+    const label = quoteGroup('scwv-quote-period');
+    label.textContent = text(detail.dataset.kind);
+    label.title = detail.title;
+    prices.append(label);
+    const actions = quoteGroup('scwv-contract-actions');
+    if (quote?.status === 'price') {
+      const difference = quoteGroup('scwv-comparison');
+      if (discounted) {
+        const reference = quote.vwap * (1 - discount / 100);
+        const rounded = Number(priceText(reference, true));
+        prices.append(discountedPart(null, reference));
+        difference.textContent = referenceComparison(offer, rounded, true);
+        difference.title = referenceComparison(offer, rounded);
+      } else {
+        if (vwap) prices.append(textPart('VWAP', priceText(quote.vwap)));
+        difference.textContent = contractComparison(offer, quote.vwap, true);
+        difference.title = contractComparison(offer, quote.vwap);
+      }
+      prices.append(difference);
+    } else {
+      prices.append(detail.querySelector('.scwv-status').cloneNode(true));
+    }
+    if (discounted) actions.append(discountButton(resource, quality, discount, line));
+    if (chart) actions.append(chart);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'scwv-contract-details-toggle';
+    toggle.textContent = text('contractQuoteDetails');
+    toggle.setAttribute('aria-controls', panel.id);
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    isolateQuoteControl(toggle);
+    toggle.addEventListener('click', event => {
+      event.stopPropagation();
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    });
+    actions.append(toggle);
+    summary.append(prices, actions);
+    return summary;
+  }
+
   const hasCandle = quote => quote?.status === 'price' || quote?.status === 'no-trades';
 
   function overviewRows(context, day, quotes) {
@@ -633,14 +695,15 @@
       .map(quote => [`${quote.resource}/${quote.quality}/${quote.date}`, quote]));
     const rows = context.incoming?.rows ?? context.detail?.rows ?? overviewRows(context, day, quotes);
 
-    for (const { resource, quality, line, date: sentDate, offer } of rows) {
+    for (const row of rows) {
+      const { resource, quality, line, date: sentDate, sentAt, offer, seller, total } = row;
       const { quoteDays, discount } = priceRule(preferences, resource, quality);
       const dates = selectedDates(day, quoteDays);
       if (context.incoming) dates.unshift({ date: sentDate, label: 'contractDay' });
       const days = dates.map(({ date, label }) =>
         ({ date, label, quote: date > day.date && context.realm !== 2 ? { status: 'await-close' }
           : quotes.get(`${resource}/${quality}/${date}`) }));
-      const editIndex = context.incoming ? 0 : Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
+      const editIndex = Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
       const retryNoticeIndex = days.findIndex(({ quote }) => quote &&
         !['price', 'no-trades', 'unsupported', 'sign-in', 'await-close'].includes(quote.status));
       let pill = line.querySelector(`:scope > .${quoteClass}`);
@@ -663,7 +726,7 @@
         daily.dataset.state = date ? quote?.status ?? 'checking' : 'unknown-date';
         const dateText = `${date} UTC`;
         const title = date ? [`Q${quality}`, dateText] : [`Q${quality}`];
-        const edit = display.discounted && index === editIndex
+        const edit = display.discounted && !context.incoming && index === editIndex
           ? discountButton(resource, quality, discount, line) : null;
         const prices = quoteGroup('scwv-prices');
         const meta = quoteGroup('scwv-quote-meta');
@@ -692,7 +755,7 @@
           status.textContent = date ? message : text('contractDateUnknown');
           if (date && !context.incoming) status.prepend(`${text(label)} · `);
           prices.append(status);
-          if (edit) (context.incoming ? meta : prices).append(edit);
+          if (edit) prices.append(edit);
           if (quote?.detail?.stage === 'token') title.push(text('chartToken'));
           if (quote?.status === 'forbidden') title.push(text('chartAccess'));
           const fallback = statuses[quote?.detail?.fallback];
@@ -705,7 +768,9 @@
           nextRead.textContent = text('nextRead', timeText(quote.retryAt));
           meta.append(nextRead);
         }
-        if (index === 0 && showChart) meta.append(chartLink({ realm: context.realm, resource }, quality, text));
+        if (index === 0 && showChart && !context.incoming) {
+          meta.append(chartLink({ realm: context.realm, resource }, quality, text));
+        }
         if (context.incoming) {
           if (stamp) meta.append(stamp);
           appendContractQuote(daily, label, prices, meta);
@@ -716,12 +781,31 @@
         daily.title = title.join(' · ');
         return daily;
       });
+      const yesterday = context.incoming && display.discounted
+        ? quotes.get(`${resource}/${quality}/${day.date}`) : undefined;
       if (context.incoming && display.discounted) {
-        const yesterday = quotes.get(`${resource}/${quality}/${day.date}`);
         children.push(todayReference(context, day.date, yesterday, discount, offer));
       }
-      show(pill, children, JSON.stringify([language, context.realm, resource, quality,
-        ...children.map(child => [child.dataset.state, child.title, child.textContent])]));
+      const renderKey = [language, context.realm, resource, quality,
+        ...children.map(child => [child.dataset.state, child.title, child.textContent])];
+      if (!context.incoming) {
+        show(pill, children, JSON.stringify(renderKey));
+        continue;
+      }
+
+      const contract = JSON.stringify([context.realm, resource, quality, seller, sentAt, offer, total]);
+      const sameContract = pill.dataset.contract === contract;
+      const previous = pill.querySelector('.scwv-contract-details');
+      const panel = quoteGroup('scwv-contract-details');
+      panel.id = previous?.id ?? `scwv-contract-details-${++nextDetailsId}`;
+      panel.hidden = !sameContract || previous?.hidden !== false;
+      pill.dataset.contract = contract;
+      const base = display.discounted ? yesterday : days[0].quote;
+      const detail = display.discounted ? children.at(-1) : children[0];
+      const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
+      const summary = contractSummary(row, discount, base, detail, panel, chart);
+      panel.append(...children);
+      show(pill, [summary, panel], JSON.stringify([contract, summary.textContent, ...renderKey]), sameContract);
     }
   }
 

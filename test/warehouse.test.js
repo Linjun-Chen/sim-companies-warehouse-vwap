@@ -507,14 +507,14 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     assert.equal(requests.length, 17);
     await advance(1);
     assert.deepEqual(requests.at(-1), { time: nextRead + REQUEST_INTERVAL_MS, path, background: true });
-    assert.match(quote('sand-q7').textContent, /发出日 VWAP \$1\.781.*比市价低 4%（9\.6 折）.*我的参考价 \$1\.603 10%/);
+    assert.match(quote('sand-q7').textContent, /发出日 VWAP \$1\.781.*比市价低 4%（9\.6 折）.*我的参考价 \$1\.603/);
     assert.equal(quote('sand-q7').querySelector('.scwv-daily-quote').dataset.date, sent.slice(0, 10));
     assert.match(quote('another-q7').textContent, /发出日 VWAP \$1\.620.*比市价高 5\.56%/);
     assert.equal(quote('another-q7').querySelector('.scwv-daily-quote').dataset.date, later.slice(0, 10));
     assert.equal(local.quoteCache.entries['0/44/7'].daily[date].vwap, 1.7);
     assert.equal(local.quoteCache.entries['0/44/7'].daily[previousDate].vwap, 1.65);
     assert.deepEqual(local.warehouseStock.realms[0].products, [{ resource: 44, qualities: [6] }]);
-    copyFrom(quote('sand-q7').querySelector('.scwv-today-reference'), '$1.530');
+    copyFrom(quote('sand-q7').querySelector('.scwv-contract-summary-line'), '$1.530');
     await settle();
     assert.equal(copiedPrices.at(-1), '1.530');
 
@@ -712,6 +712,9 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   const quote = id => window.document.querySelector(`#${id} .scwv-contract-quote`);
   const dayRows = id => Array.from(quote(id).querySelectorAll('.scwv-daily-quote'));
   const today = id => quote(id).querySelector('.scwv-today-reference');
+  const summary = id => quote(id).querySelector('.scwv-contract-summary-line');
+  const panel = id => quote(id).querySelector('.scwv-contract-details');
+  const toggle = id => summary(id).querySelector('.scwv-contract-details-toggle');
   for (const script of [settingsScript, datesScript, i18nScript, productIconsScript, marketRequestScript, controls]) {
     window.eval(script);
   }
@@ -720,7 +723,19 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.deepEqual(messages[0].products, [{ resource: 16, qualities: [5] }, { resource: 44, qualities: [0, 7] }]);
   const sandDates = messages[0].contracts.filter(({ resource, quality }) => resource === 44 && quality === 7);
   assert.deepEqual(sandDates.map(({ date }) => date).sort(), [previousDate, date, '2026-11-29']);
-  assert.match(quote('sand-q7').textContent, /发出日 VWAP \$1\.800.*比市价低 5%（9\.5 折）.*我的参考价 \$1\.620 10%/);
+  assert.match(summary('sand-q7').textContent, /今日参考价\$1\.620合同高 5\.56%/);
+  assert.doesNotMatch(summary('sand-q7').textContent, /发出日|前天|UTC/);
+  assert.equal(panel('sand-q7').hidden, true);
+  assert.equal(toggle('sand-q7').getAttribute('aria-controls'), panel('sand-q7').id);
+  assert.equal(toggle('sand-q7').getAttribute('aria-expanded'), 'false');
+  const parentClick = t.mock.fn();
+  quote('sand-q7').parentElement.addEventListener('click', parentClick);
+  toggle('sand-q7').click();
+  assert.equal(parentClick.mock.callCount(), 0);
+  assert.equal(panel('sand-q7').hidden, false);
+  assert.equal(toggle('sand-q7').getAttribute('aria-expanded'), 'true');
+  assert.equal(panel('another-q7').hidden, true);
+  assert.match(dayRows('sand-q7')[0].textContent, /发出日 VWAP \$1\.800.*比市价低 5%（9\.5 折）.*我的参考价 \$1\.620/);
   assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.date), [date, date, previousDate, date]);
   assert.deepEqual(dayRows('sand-q7').map(row => row.querySelector('.scwv-quote-period').textContent.trim()),
     ['发出日', '昨天', '前天', '今日参考价']);
@@ -728,24 +743,24 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.match(dayRows('sand-q7')[2].textContent, /前天 VWAP \$1\.500.*折后 \$1\.350/);
   assert.deepEqual(dayRows('sand-q7').map(row => row.querySelector('.scwv-quote-date').textContent),
     [`${date} UTC`, `${date} UTC`, `${previousDate} UTC`, `${date} UTC`]);
-  const sentActions = dayRows('sand-q7')[0].querySelector('.scwv-price-controls');
-  assert.deepEqual(Array.from(sentActions.children, control => control.textContent), ['$1.620', '10%']);
+  assert.equal(summary('sand-q7').querySelector('.scwv-copy-price').textContent, '$1.620');
+  assert.equal(summary('sand-q7').querySelector('.scwv-discount-trigger').textContent, '10%');
   assert.match(today('sand-q7').textContent, /今日参考价 \$1\.620.*下调 10%.*合同价比今日参考价高 5\.56%/);
   assert.equal(dayRows('sent-today')[0].dataset.state, 'await-close');
   assert.equal(dayRows('sent-today')[0].dataset.date, '2026-11-29');
-  assert.equal(dayRows('sent-today')[0].querySelector('.scwv-discount-trigger').textContent, '10%');
+  assert.equal(summary('sent-today').querySelector('.scwv-discount-trigger').textContent, '10%');
   assert.equal(quote('sent-today').querySelectorAll('.scwv-discount-trigger').length, 1);
   assert.match(today('sent-today').textContent, /今日参考价 \$1\.620/);
   assert.match(quote('another-q7').textContent, /发出日 VWAP \$1\.500.*比市价高 14%.*我的参考价 \$1\.350/);
   assert.equal(quote('another-q7').querySelector('.scwv-daily-quote').dataset.date, previousDate);
-  assert.match(quote('sand-q0').textContent, /发出日 VWAP \$1\.200.*与市价相同.*我的参考价 \$1\.140 5%/);
+  assert.match(quote('sand-q0').textContent, /发出日 VWAP \$1\.200.*与市价相同.*我的参考价 \$1\.140/);
   assert.match(quote('silicon-q5').textContent, /暂无日线缓存/);
   assert.equal(quote('silicon-q5').querySelector('a').getAttribute('href'), '/market/resource/16/chart/?realm=0&quality=5');
   assert.equal(quote('sand-q7').querySelectorAll('a').length, 1);
-  assert.equal(dayRows('sand-q7')[0].querySelector('a').getAttribute('href'), '/market/resource/44/chart/?realm=0&quality=7');
+  assert.equal(summary('sand-q7').querySelector('a').getAttribute('href'), '/market/resource/44/chart/?realm=0&quality=7');
   const nativeKeydown = t.mock.fn();
   window.document.querySelector('#sand-q7').addEventListener('keydown', nativeKeydown);
-  for (const control of quote('sand-q7').querySelectorAll('.scwv-copy-price, .scwv-discount-trigger, a')) {
+  for (const control of quote('sand-q7').querySelectorAll('.scwv-copy-price, .scwv-discount-trigger, a, .scwv-contract-details-toggle')) {
     assert.equal(control.dispatchEvent(new window.KeyboardEvent('keydown', {
       key: 'Enter', bubbles: true, cancelable: true,
     })), true);
@@ -772,19 +787,26 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   }
 
   const rule = { discount: 20, quoteDays: 'day-before' };
+  dayRows('sand-q7')[1].querySelector('.scwv-copy-price').focus();
   updateGrade(rule);
-  assert.match(quote('sand-q7').textContent, /比市价低 5%（9\.5 折）.*我的参考价 \$1\.440 20%/);
+  assert.equal(panel('sand-q7').hidden, false);
+  assert.equal(window.document.activeElement, toggle('sand-q7'));
+  assert.match(summary('sand-q7').textContent, /今日参考价\$1\.440合同高 18\.75%/);
+  assert.match(dayRows('sand-q7')[0].textContent, /比市价低 5%（9\.5 折）.*我的参考价 \$1\.440/);
   assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.date), [date, previousDate, date]);
   assert.match(today('sand-q7').textContent, /今日参考价 \$1\.440.*合同价比今日参考价高 18\.75%/);
 
   updateGrade({ ...rule, discount: 5.01 });
+  assert.match(summary('sand-q7').textContent, /今日参考价\$1\.710合同同价/);
   assert.match(today('sand-q7').textContent, /今日参考价 \$1\.710.*合同价与今日参考价相同/);
   updateGrade({ ...rule, discount: 100 });
+  assert.match(summary('sand-q7').textContent, /今日参考价\$0\.000合同高 \$1\.710/);
   assert.match(today('sand-q7').textContent, /今日参考价 \$0\.000.*合同价比今日参考价高 \$1\.710/);
   updateGrade(rule);
 
   for (const link of window.document.querySelectorAll('a[href*="/company/"]')) link.href = '/zh-CN/company/1/Seller/';
   await redraw();
+  assert.equal(panel('sand-q7').hidden, true);
   assert.match(quote('sand-q7').textContent, /发出日 VWAP \$2\.200.*我的参考价 \$1\.760/);
   assert.equal(quote('sand-q7').querySelector('a').getAttribute('href'), '/market/resource/44/chart/?realm=1&quality=7');
   assert.doesNotMatch(quote('sand-q7').textContent, /\$1\.500|\$1\.800/);
@@ -796,6 +818,24 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.match(quote('another-q7').textContent, /暂无日线缓存/);
   assert.ok(messages.every(message => message.type === 'warehouse-vwap:quotes' &&
     message.pathname === incomingRoute && message.peek && message.autoFetch === false));
+
+  const normalSettings = local.quoteSettings;
+  local.quoteSettings = { ...normalSettings, display: { discounted: false, chartLink: false, date: false } };
+  storageChanged({ quoteSettings: { newValue: local.quoteSettings } }, 'local');
+  assert.match(summary('another-q7').textContent, /发出日/);
+  assert.equal(today('another-q7'), null);
+  assert.equal(quote('another-q7').querySelector('.scwv-discount-trigger, .scwv-copy-price, a, .scwv-quote-date'), null);
+  toggle('another-q7').click();
+  assert.equal(panel('another-q7').hidden, false);
+  local.quoteSettings = normalSettings;
+  storageChanged({ quoteSettings: { newValue: local.quoteSettings } }, 'local');
+  assert.equal(panel('another-q7').hidden, false);
+  toggle('another-q7').click();
+  assert.equal(panel('another-q7').hidden, true);
+  toggle('sand-q0').click();
+  window.document.querySelector('#sand-q0 time').dateTime = `${date}T13:00:00Z`;
+  await redraw();
+  assert.equal(panel('sand-q0').hidden, true);
 
   window.history.pushState({}, '', '/de/headquarters/warehouse/incoming-contracts/');
   window.document.querySelector('#another-q7 time').dateTime = sent;

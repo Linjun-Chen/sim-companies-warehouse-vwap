@@ -248,6 +248,89 @@
   padding-inline-start: 0.44em;
 }
 
+.scwv-contract-summary-line,
+.scwv-contract-summary-prices,
+.scwv-contract-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-inline-size: 0;
+}
+
+.scwv-contract-summary-line {
+  gap: 0.16em 0.85em;
+  padding: 0.15em 0.45em;
+}
+
+.scwv-contract-summary-prices {
+  gap: 0.15em 0.55em;
+  overflow-wrap: anywhere;
+}
+
+.scwv-contract-quote :is(.scwv-market-price b, .scwv-copy-price) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.scwv-contract-quote .scwv-copy-price {
+  max-inline-size: 100%;
+  text-align: start;
+}
+
+.scwv-contract-actions {
+  gap: 0.15em 0.58em;
+}
+
+.scwv-contract-actions a,
+.scwv-quote .scwv-contract-details-toggle {
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.19em;
+}
+
+.scwv-quote .scwv-contract-details-toggle {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0 0.15em;
+  text-align: start;
+}
+
+.scwv-contract-details-toggle::after {
+  content: "";
+  display: inline-block;
+  inline-size: 0.38em;
+  block-size: 0.38em;
+  margin-inline: 0.28em 0.13em;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-0.19em) rotate(45deg);
+}
+
+.scwv-contract-details-toggle[aria-expanded="true"]::after {
+  transform: rotate(225deg);
+}
+
+.scwv-contract-actions :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.scwv-contract-details[hidden] {
+  display: none;
+}
+
+.scwv-contract-details:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08em;
+  margin-block-start: 0.12em;
+  padding-block-start: 0.16em;
+  border-block-start: 1px solid var(--scwv-divider);
+}
+
 .scwv-contract-quote:lang(zh),
 .scwv-contract-quote:lang(ja) {
   --scwv-period-width: min(29%, 5.5em);

@@ -19,7 +19,7 @@
     const showDiscounted = display.discounted !== false;
     return {
       discount: validDiscount(discount) ? discount : 0,
-      quoteDays: readQuoteDays(settings) ?? 'yesterday',
+      quoteDays: readQuoteDays(settings) ?? 'both',
       autoFetch: settings.autoFetch !== false,
       scope: settings.scope === 'detail' ? 'detail' : 'stock',
       refreshFormerStock: settings.refreshFormerStock !== false,
@@ -28,6 +28,7 @@
       display: {
         vwap: showVwap || !showDiscounted,
         discounted: showDiscounted,
+        today: display.today === true,
         date: display.date !== false,
         chartLink: display.chartLink !== false,
         overview: display.overview !== false,

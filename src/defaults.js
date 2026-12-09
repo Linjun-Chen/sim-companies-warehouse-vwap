@@ -76,11 +76,14 @@ async function localize(preference) {
 const form = document.querySelector('#defaults');
 const { discount, quoteDays } = form.elements;
 const preview = document.querySelector('#date-preview');
+const todayControl = document.querySelector('#show-today');
+const todayNotice = document.querySelector('#today-notice');
 const languageControl = document.querySelector('#language');
 const defaultsKeys = ['discount', 'quoteSettings'];
 const stored = await chrome.storage.local.get(defaultsKeys);
 let dateTimer;
 let savedQuoteDays = quoteDays.value;
+let savingToday = false;
 if (languageControl) {
   for (const [tag, name] of Object.entries(languages)) {
     const option = new Option(name, tag);
@@ -112,6 +115,7 @@ async function loadDefaults() {
   discount.defaultValue = value;
   if (quoteDays.value === savedQuoteDays) quoteDays.value = preferences.quoteDays;
   savedQuoteDays = preferences.quoteDays;
+  if (!savingToday) todayControl.checked = preferences.display.today;
   if (languageControl) {
     languageControl.value = Object.hasOwn(languages, preferences.language) ? preferences.language : 'auto';
   }
@@ -121,6 +125,24 @@ async function loadDefaults() {
 }
 
 await loadDefaults();
+todayControl.disabled = false;
+todayControl.addEventListener('change', async () => {
+  if (savingToday) return;
+  const today = todayControl.checked;
+  savingToday = true;
+  todayControl.disabled = true;
+  setNotice(todayNotice, 'saving');
+  try {
+    await patchSettings({ display: { today } });
+    setNotice(todayNotice, 'saved');
+  } catch {
+    todayControl.checked = readPreferences(stored).display.today;
+    setNotice(todayNotice, 'saveFailed');
+  } finally {
+    savingToday = false;
+    todayControl.disabled = false;
+  }
+});
 quoteDays.addEventListener('input', renderDates);
 onSave(form, async () => {
   const changes = {};

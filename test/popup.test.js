@@ -91,6 +91,7 @@ test('the expanded popup reads only local status and counts yesterday by realm',
 
   const { document } = window;
   const status = document.querySelector('#background-summary');
+  const today = document.querySelector('#show-today');
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const formatTime = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeStyle: 'short' });
   const change = async (area, key, value) => {
@@ -100,6 +101,8 @@ test('the expanded popup reads only local status and counts yesterday by realm',
   };
 
   assert.equal(panel.querySelector('summary').textContent, 'Background update status');
+  assert.equal(today.checked, false);
+  assert.equal(document.querySelector('#defaults select').value, 'both');
   assert.deepEqual(alarms, []);
   panel.open = true;
   panel.dispatchEvent(new window.Event('toggle'));
@@ -142,7 +145,9 @@ test('the expanded popup reads only local status and counts yesterday by realm',
   assert.equal(rollover(), 'Next UTC rollover (local time) 7/2/27, 5:00 PM');
   assert.equal(status.querySelector('bdi').textContent, '2027-07-01 UTC');
 
-  await change('local', 'quoteSettings', { scope: 'detail' });
+  await change('local', 'quoteSettings', { scope: 'detail', quoteDays: 'yesterday', display: { today: true } });
+  assert.equal(today.checked, true);
+  assert.equal(document.querySelector('#defaults select').value, 'yesterday');
   assert.equal(status.querySelector('p').textContent, 'Background updates are off');
   assert.equal(rollover(), undefined);
   assert.deepEqual(network, ['https://extension.test/_locales/en/messages.json']);

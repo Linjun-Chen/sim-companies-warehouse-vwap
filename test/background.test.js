@@ -48,7 +48,7 @@ test('refreshes stocked grades with all game tabs closed and resumes the shared 
   t.mock.method(Date, 'now', () => now);
   const { date, previousDate } = tradingDay(now);
   const local = {
-    quoteSettings: { refreshFormerStock: false },
+    quoteSettings: { refreshFormerStock: false, display: { today: true } },
     quoteCache: {
       format: 5, date, entries: Object.fromEntries(['0/16/5', '0/16/6', '1/16/5'].map(key => [key, {
         daily: Object.fromEntries([date, previousDate].map(day => [day, { status: 'price', vwap: 8, volume: 100 }])),
@@ -457,6 +457,7 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   const observedAt = midnight - DAY_MS;
   const { date, previousDate, timestamp, nextDay } = tradingDay(midnight);
   const values = {
+    quoteSettings: { display: { today: true } },
     warehouseStock: {
       playerId: 17, accountSince: observedAt,
       companies: { 0: { companyId: 41 }, 1: { companyId: 42 } },
@@ -474,7 +475,7 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   const { alarms, listener } = mockChrome(t, { local: storage(values), session: storage(session) });
   const requests = [];
   const firstAt = midnight + 2 * REQUEST_INTERVAL_MS;
-  const lateAt = firstAt + 60 * 60_000;
+  const lateAt = midnight + 60 * 60_000;
   let now = firstAt;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -518,10 +519,7 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   assert.deepEqual(requests.at(-1), { now: firstAt + REQUEST_INTERVAL_MS, realm: 1 });
   assert.equal(values.quoteCache.entries['1/16/5'].daily[date].vwap, 10);
   await recover();
-  assert.equal(requests.length, 2);
-
-  await checkNextWork();
-  assert.deepEqual(requests.at(-1), { now: firstAt + 30 * 60_000, realm: 0 });
+  assert.deepEqual(requests.at(-1), { now: firstAt + 10 * 60_000, realm: 0 });
   assert.equal(alarms.get(workAlarm)?.scheduledTime, lateAt);
   await checkNextWork();
   assert.deepEqual(requests.at(-1), { now: lateAt, realm: 0 });
@@ -552,6 +550,79 @@ test('catches up after a missed rollover and saves a late candle before reopenin
   assert.equal(requests.length, 4);
 });
 
+test('changing the Today setting wakes or cancels the stock queue despite stale incoming tab demand', async t => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const { todayDate, date, previousDate, timestamp, nextDay } = tradingDay(now);
+  t.mock.method(Date, 'now', () => now);
+  const products = [{ resource: 16, qualities: [5] }];
+  const local = {
+    warehouseStock: {
+      playerId: 17, accountSince: now - DAY_MS,
+      companies: { 0: { companyId: 41 } },
+      realms: { 0: { realm: 0, companyId: 41, products, observedAt: now } },
+    },
+    quoteCache: {
+      format: 7, date,
+      entries: { '0/16/5': { daily: Object.fromEntries([date, previousDate].map(day =>
+        [day, { status: 'price', volume: 100, vwap: 8 }])) } },
+    },
+  };
+  const session = { chartToken: 'fixture' };
+  const storage = values => ({
+    async get(keys) { return structuredClone(Object.fromEntries([keys].flat().map(key => [key, values[key]]))); },
+    async set(changes) { Object.assign(values, structuredClone(changes)); },
+    async remove(key) { delete values[key]; },
+  });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.method, 'GET');
+    requests.push(url);
+    return Response.json({ interval: '1d', candles: [[timestamp + 86_400, 8, 9, 8, 9, 100, 8.9]] });
+  });
+  const tab = { id: 12, url: `${GAME_ORIGIN}/headquarters/warehouse/incoming-contracts/` };
+  const sender = { id: extensionId, frameId: 0, documentId: 'incoming', tab, url: tab.url };
+  const demand = { realm: 0, products, contracts: [{ resource: 16, quality: 5, date: todayDate }] };
+  const { alarms, listener } = mockChrome(t, {
+    local: storage(local), session: storage(session),
+    tabs: {
+      async query() { return [tab]; },
+      async sendMessage(_id, message) {
+        if (message.type === 'warehouse-vwap:incoming-targets') return demand;
+        assert.equal(message.type, 'warehouse-vwap:refresh');
+      },
+    },
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const peek = () => new Promise(resolve => listener.message({
+    type: 'warehouse-vwap:quotes', ...demand, peek: true, includeToday: true,
+  }, sender, resolve));
+  const update = async today => {
+    const oldValue = local.quoteSettings;
+    local.quoteSettings = { display: { today } };
+    listener.storage({ quoteSettings: { oldValue, newValue: local.quoteSettings } }, 'local');
+    await settle();
+  };
+
+  await import('../src/worker.js?today-setting');
+  await settle();
+  assert.equal((await peek()).quotes[0].status, 'await-close');
+  assert.equal(requests.length, 0);
+  assert.equal(alarms.has(workAlarm), false);
+
+  await update(true);
+  assert.deepEqual(requests, [`${GAME_ORIGIN}/api/v3/market-chart/fixture/0/16/5/1d/`]);
+  assert.equal(alarms.get(workAlarm)?.scheduledTime, now + twoHours);
+  assert.equal((await peek()).quotes[0].vwap, 8.9);
+
+  await update(false);
+  const off = await peek();
+  assert.equal(off.quotes[0].vwap, 8.9);
+  assert.equal(off.quotes[0].provisional, true);
+  assert.equal(off.refreshAt, nextDay);
+  assert.equal(requests.length, 1);
+  assert.equal(alarms.has(workAlarm), false);
+});
+
 test('intraday queue gives closed retries priority, alternates realms and takes the oldest due grade', async t => {
   const startedAt = Date.parse('2026-12-05T12:00:00Z');
   let now = startedAt;
@@ -560,6 +631,7 @@ test('intraday queue gives closed retries priority, alternates realms and takes 
   const products = qualities => [{ resource: 16, qualities }];
   const keys = ['0/16/5', '0/16/6', '0/16/7', '1/16/5'];
   const local = {
+    quoteSettings: { display: { today: true } },
     warehouseStock: {
       playerId: 17, accountSince: now - DAY_MS,
       companies: { 0: { companyId: 41 }, 1: { companyId: 42 } },
@@ -624,6 +696,7 @@ test('refreshes current stock, a non-stock incoming offer and former stock throu
   const day = tradingDay(midnight);
   const offerDay = tradingDay(midnight - 11 * DAY_MS);
   const local = {
+    quoteSettings: { display: { today: true } },
     warehouseStock: {
       playerId: 17, accountSince: now - DAY_MS,
       companies: { 0: { companyId: 41 }, 1: { companyId: 42 } },

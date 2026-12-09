@@ -103,7 +103,7 @@ async function readIncomingJob(tab) {
 async function refreshQuoteQueue(page) {
   const { warehouseStock, quoteSettings, lastBackgroundRealm } =
     await local.get(['warehouseStock', 'quoteSettings', 'lastBackgroundRealm']);
-  const { autoFetch, scope, refreshFormerStock } = readPreferences({ quoteSettings });
+  const { autoFetch, scope, refreshFormerStock, display } = readPreferences({ quoteSettings });
   if (!autoFetch || scope !== 'stock') {
     await Promise.all([chrome.alarms.clear(workAlarm), chrome.alarms.clear(recoveryAlarm)]);
     return page && getQuotes(autoFetch ? { ...page.context, request: page.request, recover: page.recover }
@@ -124,7 +124,7 @@ async function refreshQuoteQueue(page) {
     request: (operation, deadline, resource) => Date.now() >= deadline ? { skipped: true }
       : readMarket(operation, { realm, resource }, GAME_ORIGIN),
   });
-  const current = stock.filter(item => item.products.length).map(item => inventoryJob(item.realm, item.products, true));
+  const current = stock.filter(item => item.products.length).map(item => inventoryJob(item.realm, item.products, display.today));
   const former = refreshFormerStock ? stock.map(item => inventoryJob(item.realm, formerlyStocked(item)))
     .filter(job => job.context.products.length) : [];
   const tabs = await chrome.tabs.query({ url: `${GAME_ORIGIN}/*`, discarded: false }).catch(() => []);
@@ -240,7 +240,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const before = readPreferences({ quoteSettings: oldValue });
   const after = readPreferences({ quoteSettings: newValue });
   if (before.autoFetch !== after.autoFetch || before.scope !== after.scope ||
-      before.refreshFormerStock !== after.refreshFormerStock) void refreshBackground();
+      before.refreshFormerStock !== after.refreshFormerStock || before.display.today !== after.display.today) {
+    void refreshBackground();
+  }
 });
 void refreshBackground();
 

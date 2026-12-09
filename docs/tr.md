@@ -2,7 +2,7 @@
 
 [Dil seçin](README.md)
 
-Depodaki ürünlerin hacim ağırlıklı ortalama fiyatını (VWAP) ve indirimli birim fiyatını kaliteye göre gösterir. Geçmiş fiyatlar için varsayılan gün, UTC’ye göre dündür. Oyundaki kaliteye göre günlük fiyat grafiklerine erişmek için Supporter statüsü gerekir.
+Depodaki ürünlerin hacim ağırlıklı ortalama fiyatını (VWAP) ve indirimli birim fiyatını kaliteye göre gösterir. Varsayılan olarak UTC’ye göre dünün ve evvelsi günün fiyatları gösterilir. Oyundaki kaliteye göre günlük fiyat grafiklerine erişmek için Supporter statüsü gerekir.
 
 ## Kurulum ve güncelleme
 
@@ -16,6 +16,6 @@ Güncellemek için yeni dosyaları daha önce yüklediğiniz klasöre kopyalayar
 
 Ürün sayfasında, indirimli fiyatın yanındaki yüzdeye tıklayın. Ürün için varsayılan indirimi ve Q0–Q12 için ayrı indirimleri düzenleyebilirsiniz. Boş alan üst düzey ayarı kullanır. İndirimsiz fiyat için 0 girin. Kaydedince fiyatlar hemen yeniden hesaplanır.
 
-Uzantı menüsünde geçmiş fiyatlar için UTC’ye göre dünü, evvelsi günü veya her iki günü ayrı ayrı seçebilirsiniz. Resmî grafikte bugünün UTC tarihine ait veri varsa bugünkü fiyat ayrı ve geçici bir değer olarak gösterilir. UTC’ye göre tamamlanan son iki günün fiyatları sunucu, ürün ve kalite bazında cihazınızda saklanır. Gelen sözleşmelerde bekleyen teklifler için referans fiyatlar gösterilir. Otomatik veri alma açıksa depoda bulunmayan ürün ve kalitelerin eksik fiyatları da sorgulanır.
+Uzantı menüsünde geçmiş fiyatlar için UTC’ye göre dünü, evvelsi günü veya her iki günü ayrı ayrı seçebilirsiniz. Bugünkü fiyatı uzantı menüsünden etkinleştirebilirsiniz. Resmî grafikte bugünün UTC tarihine ait veri varsa fiyat ayrı ve geçici bir değer olarak gösterilir. UTC’ye göre tamamlanan son iki günün fiyatları sunucu, ürün ve kalite bazında cihazınızda saklanır. Gelen sözleşmelerde bekleyen teklifler için referans fiyatlar gösterilir. Otomatik veri alma açıksa depoda bulunmayan ürün ve kalitelerin eksik fiyatları da sorgulanır.
 
 Uzantı varsayılan olarak Chrome’un görüntüleme dilini kullanır. Araç çubuğunda uzantıyı açıp **Tüm ayarlar → Dil** bölümünden değiştirebilirsiniz.

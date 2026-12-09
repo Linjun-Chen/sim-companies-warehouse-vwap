@@ -2,7 +2,7 @@
 
 [Download the latest release](https://github.com/Linjun-Chen/sim-companies-warehouse-vwap/releases/latest) · [简体中文](README.md) · [15 languages](docs/README.md) · [Privacy policy](PRIVACY.md)
 
-This Chrome extension reads official volume-weighted average prices (VWAP) for the products and qualities you have in stock. Quotes and discounted prices appear in the warehouse overview and on each product page. Product pages list the current UTC day separately and show yesterday's quote by default in the historical rows.
+This Chrome extension reads official volume-weighted average prices (VWAP) for the products and qualities you have in stock. Quotes and discounted prices appear in the warehouse overview and on each product page. By default, historical quotes show yesterday and the day before yesterday. Today's intraday quote is optional.
 
 ## Install and update
 
@@ -16,8 +16,8 @@ To update, extract the new files over the original folder. Click **Reload** on t
 
 - On a product page, click the percentage next to the discounted price to edit the product default and the discounts for Q0 through Q12. Leave a field blank to inherit, or enter 0 for no discount. Saving recalculates prices immediately using locally stored quotes. If the discounted price is hidden, enable it under **Display and data**.
 - Click the discounted amount with the copy icon to copy the unit price. For example, clicking `$9.367` copies `9.367` for the contract price field. You can also copy discounted prices on the incoming contracts page. The comparison uses the displayed discounted unit price.
-- Product pages display today's quote and the selected historical quotes directly. The market VWAP and copyable discounted price on each row come from the same UTC date. Incoming offers show how the offer compares with today's discounted price. Open **Quote details** for the sent-day and historical quotes.
-- Set the default discount and choose yesterday, the day before yesterday, or both days for historical quotes in the toolbar popup. The preview shows the exact UTC dates.
+- Product pages list the selected quotes directly, with shortcuts for the chart and discount settings. The market VWAP and copyable discounted price on each row come from the same UTC date. The incoming offer summary labels the date it uses for the comparison. Open **Quote details** for the sent-day and historical quotes.
+- Set the default discount and choose yesterday, the day before yesterday, or both days for historical quotes in the toolbar popup. The preview shows the exact UTC dates. Turn on **Show today’s intraday prices** in the popup or under **Display and data**.
 - Open **All settings** to change the interface language, display options, or per-product rules. Search by English name, Chinese name, or product ID. The overview uses Chinese product names in Simplified Chinese and English product names in the other languages. A blank field inherits the product or global setting. Quality overrides apply to Q0 through Q12.
 - The popup, settings, and warehouse quotes follow Chrome’s display language by default. Use the **Language** selector at the top of **All settings** to switch. **Display and data** controls the auto-fetch scope, visible fields, decimal places, number formatting, layout, and theme.
 
@@ -25,13 +25,13 @@ The warehouse overview counts qualities in stock. Expand **Background update sta
 
 ## How daily quotes work
 
-Today, yesterday, and the day before yesterday change at midnight UTC. The today row uses the official chart entry for the current date. It marks an available VWAP as provisional while the day is in progress and shows the quote status if the chart has yet to provide today's data. Selecting both historical dates shows each day's official VWAP and discounted price on its own line. A saved one-day setting maps to yesterday. A saved setting of two or more days maps to both historical dates.
+Today, yesterday, and the day before yesterday change at midnight UTC. With **Show today’s intraday prices** on, the today row uses the official chart entry for the current date. It marks an available VWAP as provisional while the day is in progress and shows the quote status if the chart has yet to provide today's data. Selecting both historical dates shows each day's official VWAP and discounted price on its own line. A saved one-day setting maps to yesterday. A saved setting of two or more days maps to both historical dates.
 
 Each discounted price is the daily VWAP multiplied by (1 − discount rate). With a VWAP of $10.000 yesterday and $8.000 the day before, 5% off gives $9.500 and $7.600, respectively. The extension distinguishes zero trades, missing candles, and malformed data. It saves valid quotes from the same response.
 
 ## Data and refresh
 
-Product pages and incoming offers match official quotes by realm, product, quality, and UTC date. When today's quote is available, the summary compares the offer with today's discounted price, or with today's VWAP if discounted prices are hidden. Open **Quote details** to see the offer's UTC send date, its official VWAP, how the offer compares to that day's market price, and your discounted price for each selected day. With auto-fetch enabled, the page queues missing quotes for pending offers, including products and qualities you do not have in stock.
+Product pages and incoming offers match official quotes by realm, product, quality, and UTC date. The summary compares the offer with the discounted price for the displayed date, or with that day's VWAP if discounted prices are hidden. Open **Quote details** to see the offer's UTC send date, its official VWAP, how the offer compares to that day's market price, and your discounted price for each selected day. With auto-fetch enabled, the page queues missing quotes for pending offers, including products and qualities you do not have in stock.
 
 In realms with daily charts, each warehouse and incoming contract quote has a **Chart** shortcut. Choose **Day** in the game chart to fill the quote cache for that quality. Background and in-page reads share one GET queue with a minimum five-minute interval and honor any later server retry time. If a request from the contracts page times out or loses its connection, the next permitted request can try from the extension background.
 
@@ -39,7 +39,7 @@ The local cache keeps the latest two completed UTC days per realm, product, and 
 
 The extension remembers verified stock by game account, company, and realm. Whole-warehouse auto-fetch checks current stock first, then offers on open incoming contract pages, then previously stocked qualities. It rotates between realms with the same priority, checking yesterday's unattempted quotes first and prioritizing new work over retries. Under **Display and data**, you can turn off **Update previously stocked qualities** or limit auto-fetch to the open product.
 
-Auto-fetch runs with Chrome minimized and game tabs closed while Chrome is running and the game session is valid. Fetching pauses while the computer sleeps or Chrome is fully closed, then checks for due work on wake or restart. A local check every five minutes also recovers from temporary failures. If a candle is missing, the extension checks again after about 30 minutes. If yesterday's candle is still missing before 01:00 UTC, the extension schedules one more check after that time. A chart permission error pauses requests for that realm, product, and quality for the UTC day. If your session expires, sign in again. Fetching resumes through the shared queue once the extension verifies the login. When you switch accounts, the extension starts tracking inventory for the new account.
+Auto-fetch runs with Chrome minimized and game tabs closed while Chrome is running and the game session is valid. Fetching pauses while the computer sleeps or Chrome is fully closed, then checks for due work on wake or restart. A local check every five minutes also recovers from temporary failures. When the first check for yesterday’s candle finds it missing before 00:30 UTC, the extension retries after at least 10 minutes. If the candle is still missing, it can check again after 01:00 UTC. Other missing historical candles normally wait at least 30 minutes. When today’s intraday prices are enabled, the extension makes a limited number of follow-up checks for missing intraday prices that day. A chart permission error pauses requests for that realm, product, and quality for the UTC day. If your session expires, sign in again. Fetching resumes through the shared queue once the extension verifies the login. When you switch accounts, the extension starts tracking inventory for the new account.
 
 ## Development
 

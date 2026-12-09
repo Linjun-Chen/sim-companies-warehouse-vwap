@@ -30,6 +30,13 @@
           <a id="more" href="settings.html" target="_blank" rel="noopener" data-message="moreSettings"></a>
         </div>
       </form>
+      <div class="today-setting">
+        <label><input id="show-today" type="checkbox" aria-describedby="show-today-hint" disabled>
+          <span data-message="showToday"></span>
+        </label>
+        <p id="show-today-hint" class="hint" data-message="showTodayHint"></p>
+        <output id="today-notice" role="status"></output>
+      </div>
       <details id="background-status" class="advanced">
         <summary data-message="backgroundStatus"></summary>
         <div id="background-summary" class="hint" aria-live="polite"></div>

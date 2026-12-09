@@ -79,7 +79,8 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     this.dispatchEvent(new window.Event('close'));
   };
 
-  const local = { discount: 0 };
+  const showToday = { today: true };
+  const local = { discount: 0, quoteSettings: { quoteDays: 'yesterday', display: showToday } };
   const session = {};
   const changeListeners = [];
   let waitForRuleWrite;
@@ -279,12 +280,12 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   await storage.local.set({ discount: 5 });
   assert.match(productSummary(5).textContent, /今天.*下调 5%.*市价 VWAP \$6\.500.*折后价 \$6\.175.*2026-11-25 UTC/);
   assert.equal(displayedDays(5).length, 1);
-  await storage.local.set({ quoteSettings: { language: 'en', quoteDays: 'day-before' } });
+  await storage.local.set({ quoteSettings: { language: 'en', quoteDays: 'day-before', display: showToday } });
   await settle();
   assert.equal(line(5).lang, 'en');
   assert.match(line(5).textContent, /Day before yesterday Market VWAP \$7\.500.*After discount \$7\.125.*2026-11-23 UTC/i);
   assert.equal(displayedDays(5).length, 1);
-  await storage.local.set({ quoteSettings: { language: 'auto', quoteDays: 'both' } });
+  await storage.local.set({ quoteSettings: { language: 'auto', quoteDays: 'both', display: showToday } });
   await settle();
   assert.equal(line(5).lang, 'zh-CN');
   assert.match(productSummary(5).textContent, /市价 VWAP \$6\.500.*折后价 \$6\.175/);
@@ -295,11 +296,31 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(chart(5).textContent, '日线');
   assert.equal(chart(5).parentElement.className, 'scwv-summary-actions');
   assert.ok(displayedDays(5)[0].querySelector('.scwv-detail-values .scwv-copy-price'));
-  await storage.local.set({ quoteSettings: { quoteDays: 'both', display: { chartLink: false } } });
+
+  displayedDays(5)[0].querySelector('.scwv-copy-price').focus();
+  await storage.local.set({ quoteSettings: { quoteDays: 'both' } });
+  await settle();
+  assert.equal(productSummary(5).dataset.sourceDate, '2026-11-24');
+  assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$8.075');
+  assert.equal(window.document.activeElement, productSummary(5).querySelector('.scwv-copy-price'));
+  assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-23']);
+  assert.equal(line(5).querySelector('.scwv-provisional'), null);
+  assert.ok(chart(5));
+  assert.ok(productSummary(5).querySelector('.scwv-discount-trigger'));
+
+  await storage.local.set({ quoteSettings: { quoteDays: 'day-before' } });
+  await settle();
+  assert.equal(productSummary(5).dataset.sourceDate, '2026-11-23');
+  assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$7.125');
+  assert.equal(productDetails(5), null);
+
+  await storage.local.set({ quoteSettings: {
+    quoteDays: 'both', display: { ...showToday, chartLink: false },
+  } });
   assert.equal(line(5).querySelector('a'), null);
   assert.equal(requests.length, 14);
 
-  await storage.local.set({ quoteSettings: { quoteDays: 'day-before' } });
+  await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: showToday } });
   const rules = { 16: { discount: 10, days: 3, qualities: { 5: { discount: 0 }, 6: { quoteDays: 'yesterday' } } } };
   await storage.local.set({ productRules: rules });
   await settle();
@@ -402,7 +423,9 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   } });
   const focusedCopy = displayedDays(5)[0].querySelector('.scwv-copy-price');
   focusedCopy.focus();
-  await storage.local.set({ quoteSettings: { language: 'fr', display: { localizedNumbers: true, precision: 4 } } });
+  await storage.local.set({ quoteSettings: {
+    language: 'fr', display: { ...showToday, localizedNumbers: true, precision: 4 },
+  } });
   await settle();
   assert.equal(focusedCopy.isConnected, false);
   assert.equal(window.document.activeElement, displayedDays(5)[0].querySelector('.scwv-copy-price'));
@@ -414,7 +437,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   await settle();
   assert.equal(copiedPrices.at(-1), '6.0125');
   assert.equal(gameClick.mock.callCount(), 0);
-  await storage.local.set({ quoteSettings: {} });
+  await storage.local.set({ quoteSettings: { display: showToday } });
   await settle();
   assert.equal(requests.length, 14);
 
@@ -445,12 +468,12 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.match(displayedDays(5)[1].textContent, /前天 市价 VWAP \$7\.500.*2026-11-23 UTC/);
   assert.equal(requests.length, 14);
 
-  await storage.local.set({ quoteSettings: { display: { date: false, vwap: false } } });
+  await storage.local.set({ quoteSettings: { display: { ...showToday, date: false, vwap: false } } });
   assert.match(productSummary(5).textContent, /今天.*折后价/);
   assert.match(displayedDays(5)[1].textContent, /前天 折后价/);
   assert.equal(line(5).querySelector('.scwv-market-price'), null);
   assert.doesNotMatch(line(5).textContent, /UTC/);
-  await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: { discounted: false } } });
+  await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: { ...showToday, discounted: false } } });
   await settle();
   assert.equal(productSummary(5).dataset.sourceDate, '2026-11-25');
   assert.equal(line(5).querySelector('.scwv-copy-price, .scwv-discount-trigger, .scwv-details-toggle'), null);
@@ -458,7 +481,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.match(displayedDays(5)[1].textContent, /前天 市价 VWAP \$7\.500/);
   assert.equal(chart(5).textContent, '日线');
   assert.equal(chart(5).closest('.scwv-product-summary'), productSummary(5));
-  await storage.local.set({ quoteSettings: {} });
+  await storage.local.set({ quoteSettings: { display: showToday } });
   now = midnight;
   alarmListener(scheduledAlarms.get(midnightAlarm));
   await settle();
@@ -505,7 +528,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
       [previousDate]: { status: 'price', vwap: 1.452, volume: 100, source: 'native' },
     } };
     await storage.local.set({
-      quoteSettings: { scope: 'detail', quoteDays: 'both' },
+      quoteSettings: { scope: 'detail', quoteDays: 'both', display: { today: true } },
       productRules: { 44: { qualities: { 7: { discount: 10 } } } },
       warehouseStock: { realms: { 0: { realm: 0, products: [{ resource: 44, qualities: [6] }] } } },
       quoteCache: { ...local.quoteCache, entries: { ...local.quoteCache.entries, '0/44/6': q6 } },
@@ -629,7 +652,7 @@ test('native messages tolerate an invalidated extension context in an open tab',
   assert.deepEqual(errors, []);
 });
 
-test('warehouse overview shows today independently and discards provisional prices at UTC rollover', async t => {
+test('warehouse overview only shows today when enabled and drops provisional prices at UTC rollover', async t => {
   let now = Date.parse('2026-11-29T12:00:00Z');
   const { date, previousDate, todayDate, nextDay } = tradingDay(now);
   const { window } = new JSDOM('<!doctype html><main class="e14va4ca7"></main>', {
@@ -676,24 +699,36 @@ test('warehouse overview shows today independently and discards provisional pric
   }));
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
-  assert.equal(messages.find(message => message.type === 'warehouse-vwap:quotes').includeToday, true);
+  assert.equal(messages.find(message => message.type === 'warehouse-vwap:quotes').includeToday, false);
   const overview = window.document.querySelector('.scwv-overview');
   const rows = quality => [...overview.querySelectorAll(`[data-quality="${quality}"] .scwv-daily-quote`)];
   assert.match(overview.querySelector('summary').textContent, /historical quotes ready for 2\/2 in-stock qualities/);
+  assert.deepEqual(rows(5).map(row => row.dataset.date), [date, previousDate]);
+
+  function changeDays(quoteDays, today) {
+    storageChanged({ quoteSettings: { newValue: { quoteDays, autoFetch: false, display: { today } } } }, 'local');
+  }
+  changeDays('both', true);
+  await settle();
+  assert.equal(messages.filter(message => message.type === 'warehouse-vwap:quotes').at(-1).includeToday, true);
   assert.deepEqual(rows(5).map(row => row.dataset.date), [todayDate, date, previousDate]);
   assert.match(rows(5)[0].textContent, /Today’s VWAP \$2\.000.*Provisional/);
   assert.equal(rows(5)[1].querySelector('.scwv-provisional'), null);
   assert.match(rows(6)[0].textContent, /No intraday quote yet/);
   assert.equal(rows(6)[0].querySelector('.scwv-copy-price'), null);
 
-  storageChanged({ quoteSettings: { newValue: { quoteDays: 'day-before', autoFetch: false } } }, 'local');
+  changeDays('day-before', true);
   assert.deepEqual(rows(5).map(row => row.dataset.date), [todayDate, previousDate]);
   now = nextDay;
-  storageChanged({ quoteSettings: { newValue: { quoteDays: 'both', autoFetch: false } } }, 'local');
+  changeDays('both', true);
   assert.deepEqual(rows(5).map(row => row.dataset.date), ['2026-11-30', todayDate, date]);
   assert.equal(rows(5)[0].querySelector('.scwv-copy-price'), null);
   assert.equal(rows(5)[1].querySelector('.scwv-market-price, .scwv-provisional'), null);
   assert.match(rows(5)[2].textContent, /\$8\.500/);
+  changeDays('day-before', false);
+  await settle();
+  assert.deepEqual(rows(5).map(row => row.dataset.date), [date]);
+  assert.equal(messages.filter(message => message.type === 'warehouse-vwap:quotes').at(-1).includeToday, false);
 });
 
 test('a detached warehouse tab removes its dialog and ignores a pending save reply', async t => {
@@ -825,6 +860,29 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.deepEqual(messages[0].products, [{ resource: 16, qualities: [5] }, { resource: 44, qualities: [0, 7] }]);
   const sandDates = messages[0].contracts.filter(({ resource, quality }) => resource === 44 && quality === 7);
   assert.deepEqual(sandDates.map(({ date }) => date).sort(), [previousDate, date, todayDate]);
+  assert.equal(messages[0].contracts.some(target => target.quality === 0 && target.date === todayDate), false);
+  assert.equal(summary('sand-q7').dataset.sourceDate, date);
+  assert.match(summary('sand-q7').textContent, /昨天.*折后价 \$1\.620.*合同高 5\.56%/);
+  assert.equal(summary('sand-q7').querySelector('.scwv-provisional'), null);
+  assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.kind), ['contractDay', 'dayBefore']);
+  assert.equal(dayRows('sent-today')[0].dataset.state, 'await-close');
+  assert.equal(dayRows('sent-today')[0].dataset.date, todayDate);
+
+  function changeDays(quoteDays, today = false) {
+    local.quoteSettings = { ...local.quoteSettings, quoteDays, display: { today } };
+    storageChanged({ quoteSettings: { newValue: local.quoteSettings } }, 'local');
+  }
+  changeDays('day-before');
+  await settle();
+  assert.equal(summary('sand-q7').dataset.sourceDate, previousDate);
+  assert.match(summary('sand-q7').textContent, /前天.*折后价 \$1\.350.*合同高 26\.67%/);
+  assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.kind), ['contractDay']);
+
+  summary('sand-q7').querySelector('.scwv-copy-price').focus();
+  changeDays('both', true);
+  await settle();
+  assert.ok(messages.at(-1).contracts.some(target => target.quality === 0 && target.date === todayDate));
+  assert.equal(window.document.activeElement, toggle('sand-q7'));
   assert.equal(summary('sand-q7').dataset.sourceDate, todayDate);
   assert.match(summary('sand-q7').textContent, /今日盘中参考价.*暂无今日报价.*2026-11-29 UTC/);
   assert.equal(summary('sand-q7').querySelector('.scwv-copy-price, .scwv-comparison, .scwv-provisional'), null);
@@ -860,7 +918,7 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.deepEqual(dayRows('sand-q7').map(row => row.querySelector('.scwv-quote-date').textContent),
     [`${date} UTC`, `${date} UTC`, `${previousDate} UTC`]);
   assert.equal(summary('sand-q7').querySelector('.scwv-copy-price').textContent, '$1.800');
-  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比今日参考价低 5%');
+  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比参考价低 5%');
   assert.equal(summary('sand-q7').querySelector('.scwv-discount-trigger').textContent, '下调 10%');
   summary('sand-q7').querySelector('.scwv-discount-trigger').click();
   const editor = window.document.querySelector('.scwv-discount-editor');
@@ -922,14 +980,14 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.match(dayRows('sand-q7')[0].textContent, /比市价低 5%（9\.5 折）.*折后价 \$1\.440/);
   assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.date), [date, previousDate]);
   assert.equal(summary('sand-q7').dataset.sourceDate, todayDate);
-  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比今日参考价高 6.88%');
+  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比参考价高 6.88%');
 
   updateGrade({ ...rule, discount: 14.501 });
   assert.match(summary('sand-q7').textContent, /今日盘中参考价.*折后价 \$1\.710.*合同同价/);
-  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价与今日参考价相同');
+  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价与参考价相同');
   updateGrade({ ...rule, discount: 100 });
   assert.match(summary('sand-q7').textContent, /今日盘中参考价.*折后价 \$0\.000.*合同高 \$1\.710/);
-  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比今日参考价高 $1.710');
+  assert.equal(summary('sand-q7').querySelector('.scwv-comparison').title, '合同价比参考价高 $1.710');
   updateGrade(rule);
 
   for (const link of window.document.querySelectorAll('a[href*="/company/"]')) link.href = '/zh-CN/company/1/Seller/';
@@ -949,7 +1007,7 @@ test('incoming offers show cached quotes for their own realm, product, and grade
     message.pathname === incomingRoute && message.peek && message.autoFetch === false));
 
   const normalSettings = local.quoteSettings;
-  local.quoteSettings = { ...normalSettings, display: { discounted: false, chartLink: false, date: false } };
+  local.quoteSettings = { ...normalSettings, display: { ...normalSettings.display, discounted: false, chartLink: false, date: false } };
   storageChanged({ quoteSettings: { newValue: local.quoteSettings } }, 'local');
   assert.match(summary('another-q7').textContent, /今天.*市价 VWAP \$2\.500.*暂定/);
   assert.equal(quote('another-q7').querySelector('.scwv-discount-trigger, .scwv-copy-price, a, .scwv-quote-date'), null);

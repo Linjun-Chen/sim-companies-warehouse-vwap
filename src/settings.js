@@ -163,7 +163,7 @@ onSave(ruleForm, async () => {
 const appearance = find('#appearance');
 let savedAppearance = {};
 function showAppearance() {
-  const { autoFetch, scope, refreshFormerStock, theme, display: { vwap, discounted, precision, ...display } } = preferences;
+  const { autoFetch, scope, refreshFormerStock, theme, display: { vwap, discounted, precision, today: _today, ...display } } = preferences;
   const prices = vwap ? (discounted ? 'both' : 'vwap') : 'discounted';
   const values = { autoFetch, scope, refreshFormerStock, theme, ...display, prices, precision: String(precision) };
   for (const [key, value] of Object.entries(values)) {

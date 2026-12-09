@@ -197,7 +197,8 @@
       if (grades.has(quality)) continue;
       grades.add(quality);
       const { quoteDays } = priceRule(preferences, resource, quality);
-      const recentDates = [day.todayDate, ...selectedDates(day, quoteDays).map(target => target.date)];
+      const recentDates = selectedDates(day, quoteDays).map(target => target.date);
+      if (preferences.display.today) recentDates.unshift(day.todayDate);
       for (const targetDate of recentDates) {
         targets.set(`${resource}/${quality}/${targetDate}`, { resource, quality, date: targetDate });
       }
@@ -246,11 +247,17 @@
     node.replaceChildren(...children);
     node.dataset.rendered = key;
     if (control) {
-      const summary = node.querySelector('.scwv-product-summary');
-      const replacement = [...node.querySelectorAll(rowSelector)].find(child => child.dataset.date === row.dataset.date &&
-        child.dataset.kind === row.dataset.kind)
-        ?? (summary?.dataset.sourceDate === row.dataset.date ? summary : null);
-      (replacement?.querySelector(control) ?? node.querySelector(disclosure))?.focus({ preventScroll: true });
+      const date = row.dataset.date ?? row.dataset.sourceDate;
+      const summary = node.querySelector('.scwv-quote-summary');
+      const rows = [...node.querySelectorAll(rowSelector)];
+      const replacement = rows.find(child =>
+        (child.dataset.date ?? child.dataset.sourceDate) === date && child.dataset.kind === row.dataset.kind)
+        ?? (control !== '.scwv-copy-price' ? summary : rows.find(child =>
+          (child.dataset.date ?? child.dataset.sourceDate) === date &&
+          !child.classList.contains('scwv-sent-quote')));
+      const target = !replacement?.closest('[hidden]') && replacement?.querySelector(control);
+      (target || node.querySelector(disclosure) || summary?.querySelector('.scwv-discount-trigger, a'))
+        ?.focus({ preventScroll: true });
     }
   }
 
@@ -717,8 +724,9 @@
         return { status: context.realm === 2 ? 'unsupported' : 'await-close' };
       };
       const dates = selectedDates(day, quoteDays);
+      if (display.today) dates.unshift({ date: day.todayDate, label: 'today' });
+      const summaryDay = compact ? dates.shift() : undefined;
       if (incoming) dates.unshift({ date: sentDate, label: 'contractDay' });
-      if (!compact) dates.unshift({ date: day.todayDate, label: 'today' });
       const days = dates.map(({ date, label }) => ({ date, label, quote: getQuote(date) }));
       const editIndex = Math.max(0, days.findIndex(({ quote }) => quote?.status === 'price'));
       const retryNoticeIndex = days.findIndex(({ quote }) => quote &&
@@ -816,18 +824,19 @@
         panel.id = previous?.id ?? `scwv-quote-details-${++nextDetailsId}`;
         panel.hidden = !sameQuote || previous?.hidden !== false;
       }
-      const today = getQuote(day.todayDate);
+      const { date: summaryDate, label } = summaryDay;
+      const quote = getQuote(summaryDate);
       const base = {
-        date: day.todayDate,
-        label: incoming && display.discounted ? 'contractTodayReference' : 'today',
-        quote: today,
-        message: quoteMessage(today),
-        title: [text('todayVwap'), `${day.todayDate} UTC`, text('discountApplied', discount)].join(' · '),
+        date: summaryDate,
+        label: label === 'today' && incoming && display.discounted ? 'contractTodayReference' : label,
+        quote,
+        message: quoteMessage(quote),
+        title: [text(`${label}Vwap`), `${summaryDate} UTC`, text('discountApplied', discount)].join(' · '),
       };
       const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
       const summary = quoteSummary(row, discount, base, chart, incoming ? panel : null);
       panel.append(...children);
-      show(pill, [summary, panel],
+      show(pill, incoming || children.length ? [summary, panel] : [summary],
         JSON.stringify([identity, base.title, summary.dataset.state, summary.textContent, ...renderKey]), sameQuote);
     }
 
@@ -843,7 +852,7 @@
       realm: context.realm,
       products: context.products,
       contracts: context.incoming?.targets,
-      includeToday: !context.incoming,
+      includeToday: !context.incoming && preferences.display.today,
       autoFetch: context.autoFetch,
       peek,
     });
@@ -1037,7 +1046,8 @@
     }));
     const slot = changes.nextRequestAt;
     const slotChanged = current.autoFetch && slot && slot.oldValue !== slot.newValue;
-    if (cacheChanged || slotChanged || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope) {
+    if (cacheChanged || slotChanged || previous.autoFetch !== preferences.autoFetch || previous.scope !== preferences.scope ||
+      previous.display.today !== preferences.display.today) {
       scan(true);
     } else if (settingsChanged.length) {
       scan();

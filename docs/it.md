@@ -2,7 +2,7 @@
 
 [Scegli la lingua](README.md)
 
-Consulta il prezzo medio ponderato per il volume (VWAP) e il prezzo unitario scontato dei prodotti in magazzino, per livello di qualità. Per le quotazioni storiche, il giorno predefinito è quello precedente in UTC. Per accedere ai grafici giornalieri ufficiali per qualità serve lo stato Supporter nel gioco.
+Consulta il prezzo medio ponderato per il volume (VWAP) e il prezzo unitario scontato dei prodotti in magazzino, per livello di qualità. Per impostazione predefinita si vedono le quotazioni di ieri e dell’altro ieri in UTC. Per accedere ai grafici giornalieri ufficiali per qualità serve lo stato Supporter nel gioco.
 
 ## Installazione e aggiornamento
 
@@ -16,6 +16,6 @@ Per aggiornare l’estensione, sostituisci i file nella cartella caricata in pre
 
 Nella pagina del prodotto, fai clic sulla percentuale accanto al prezzo scontato. Puoi modificare lo sconto predefinito del prodotto e gli sconti da Q0 a Q12. Un campo vuoto eredita il valore del livello superiore. Inserisci 0 per applicare il prezzo senza sconto. Al salvataggio, i prezzi vengono ricalcolati subito.
 
-Nel menu dell’estensione puoi scegliere le quotazioni storiche di ieri, dell’altro ieri o di entrambi i giorni separatamente, in base all’ora UTC. La quotazione di oggi è mostrata a parte come provvisoria se il grafico ufficiale contiene dati per la data UTC odierna. Le quotazioni degli ultimi due giorni UTC completi rimangono sul dispositivo, suddivise per server, prodotto e qualità. I contratti in arrivo mostrano prezzi di riferimento per le offerte in sospeso. Il recupero automatico, se attivo, cerca le quotazioni mancanti anche per i prodotti e le qualità assenti dal magazzino.
+Nel menu dell’estensione puoi scegliere le quotazioni storiche di ieri, dell’altro ieri o di entrambi i giorni separatamente, in base all’ora UTC. Puoi attivare la quotazione di oggi nel menu dell’estensione. Se il grafico ufficiale contiene dati per la data UTC odierna, la quotazione appare a parte come provvisoria. Le quotazioni degli ultimi due giorni UTC completi rimangono sul dispositivo, suddivise per server, prodotto e qualità. I contratti in arrivo mostrano prezzi di riferimento per le offerte in sospeso. Il recupero automatico, se attivo, cerca le quotazioni mancanti anche per i prodotti e le qualità assenti dal magazzino.
 
 Per impostazione predefinita, l’estensione segue la lingua di Chrome. Per cambiarla, apri l’estensione dalla barra degli strumenti e vai su **Tutte le impostazioni → Lingua**.

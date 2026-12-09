@@ -2,7 +2,7 @@
 
 [Wybierz język](README.md)
 
-Sprawdzaj średnią cenę ważoną wolumenem (VWAP) oraz cenę jednostkową po rabacie dla zapasów według poziomu jakości. Domyślnym dniem notowań historycznych jest poprzedni dzień według UTC. Oficjalne wykresy dzienne według jakości wymagają statusu Supporter w grze.
+Sprawdzaj średnią cenę ważoną wolumenem (VWAP) oraz cenę jednostkową po rabacie dla zapasów według poziomu jakości. Domyślnie wyświetlane są notowania z wczoraj i przedwczoraj według UTC. Oficjalne wykresy dzienne według jakości wymagają statusu Supporter w grze.
 
 ## Instalacja i aktualizacja
 
@@ -16,6 +16,6 @@ Aby zaktualizować rozszerzenie, zastąp pliki w dotychczasowym folderze. Klikni
 
 Na stronie produktu kliknij wartość procentową obok ceny po rabacie. Możesz zmienić rabat produktu i rabaty dla jakości od Q0 do Q12. Puste pole przejmuje ustawienie z wyższego poziomu. Wartość 0 oznacza cenę bez rabatu. Po zapisaniu ceny zostaną od razu przeliczone.
 
-W menu rozszerzenia można wybrać notowania historyczne z wczoraj, z przedwczoraj lub osobno dla obu dni według UTC. Dzisiejsze notowania są wyświetlane oddzielnie jako wstępne, jeśli oficjalny wykres zawiera dane dla dzisiejszej daty UTC. Notowania z dwóch ostatnich pełnych dni UTC są zapisywane lokalnie dla każdego serwera, produktu i poziomu jakości. W kontraktach przychodzących ceny referencyjne wyświetlają się przy ofertach oczekujących. Automatyczne pobieranie uzupełnia brakujące ceny także dla produktów i poziomów jakości bez zapasów.
+W menu rozszerzenia można wybrać notowania historyczne z wczoraj, z przedwczoraj lub osobno dla obu dni według UTC. Dzisiejsze notowania można włączyć w menu rozszerzenia. Są wyświetlane oddzielnie jako wstępne, jeśli oficjalny wykres zawiera dane dla dzisiejszej daty UTC. Notowania z dwóch ostatnich pełnych dni UTC są zapisywane lokalnie dla każdego serwera, produktu i poziomu jakości. W kontraktach przychodzących ceny referencyjne wyświetlają się przy ofertach oczekujących. Automatyczne pobieranie uzupełnia brakujące ceny także dla produktów i poziomów jakości bez zapasów.
 
 Domyślnie rozszerzenie korzysta z języka Chrome. Aby go zmienić, otwórz rozszerzenie na pasku narzędzi i wybierz **Wszystkie ustawienia → Język**.

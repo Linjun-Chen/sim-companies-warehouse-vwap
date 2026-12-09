@@ -10,7 +10,8 @@ test('settings lock the active form and preserve editable drafts after a failed 
   ]);
   const { window } = new JSDOM(html, { url: 'https://extension.test/settings.html?resource=44' });
   t.after(() => window.close());
-  const values = { quoteSettings: { discount: 3 }, productRules: { 44: { discount: 4 } } };
+  const display = { precision: 4, chartLink: false };
+  const values = { quoteSettings: { discount: 3, display }, productRules: { 44: { discount: 4 } } };
   const writes = [];
   const listeners = [];
   const chrome = {
@@ -67,7 +68,23 @@ test('settings lock the active form and preserve editable drafts after a failed 
   const days = globalForm.elements.quoteDays;
   const appearance = document.querySelector('#appearance');
   const former = appearance.elements.refreshFormerStock;
+  const today = document.querySelector('#show-today');
+  const todayNotice = document.querySelector('#today-notice');
+  const { readPreferences, priceRule } = globalThis.scwvPreferences;
 
+  for (const [settings, expected] of [
+    [undefined, 'both'], [{ days: 1 }, 'yesterday'], [{ days: 7 }, 'both'], [{ quoteDays: 'day-before' }, 'day-before'],
+  ]) {
+    const preferences = readPreferences({ quoteSettings: settings, productRules: values.productRules });
+    assert.equal(preferences.display.today, false);
+    assert.equal(priceRule(preferences, 44, 7).quoteDays, expected);
+  }
+  assert.equal(readPreferences({ quoteSettings: { display: { today: 'true' } } }).display.today, false);
+  assert.equal(today.checked, false);
+  assert.equal(today.disabled, false);
+  assert.equal(today.labels[0].textContent.trim(), 'Show today’s intraday prices');
+  assert.equal(days.value, 'both');
+  assert.equal(document.querySelectorAll('#date-preview > span').length, 2);
   assert.equal(globalForm.querySelector('[data-message="quoteDays"]').textContent, 'Historical quote days');
   assert.deepEqual([...days.options].map(option => option.value), ['yesterday', 'day-before', 'both']);
   assert.equal(quality.value, '');
@@ -105,7 +122,7 @@ test('settings lock the active form and preserve editable drafts after a failed 
   assert.equal(reset.hidden, true);
 
   number.value = '7.25';
-  days.value = 'both';
+  days.value = 'day-before';
   globalForm.requestSubmit();
   assert.ok(number.disabled && days.disabled);
   await settle();
@@ -114,8 +131,8 @@ test('settings lock the active form and preserve editable drafts after a failed 
   assert.equal(globalForm.querySelector('output').dataset.message, 'saved');
   assert.equal(number.disabled, false);
   assert.equal(number.defaultValue, '7.25');
-  assert.deepEqual(values.quoteSettings, { discount: 7.25, quoteDays: 'both' });
-  assert.equal(document.querySelectorAll('#date-preview > span').length, 2);
+  assert.deepEqual(values.quoteSettings, { discount: 7.25, quoteDays: 'day-before', display });
+  assert.equal(document.querySelectorAll('#date-preview > span').length, 1);
 
   assert.equal(former.checked, true);
   former.checked = false;
@@ -127,5 +144,33 @@ test('settings lock the active form and preserve editable drafts after a failed 
   assert.equal(appearance.querySelector('output').dataset.message, 'saved');
   assert.equal(former.checked, false);
   assert.equal(former.disabled, false);
-  assert.deepEqual(values.quoteSettings, { discount: 7.25, quoteDays: 'both', refreshFormerStock: false });
+  const saved = { discount: 7.25, quoteDays: 'day-before', refreshFormerStock: false, display };
+  assert.deepEqual(values.quoteSettings, saved);
+
+  const toggleToday = checked => {
+    today.checked = checked;
+    today.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  number.value = '8.75';
+  toggleToday(true);
+  assert.equal(today.disabled, true);
+  assert.equal(number.disabled, false);
+  await settle();
+  writes[4].reject(new Error('Storage write failed'));
+  await settle();
+  assert.equal(todayNotice.dataset.message, 'saveFailed');
+  assert.equal(today.disabled, false);
+  assert.equal(today.checked, false);
+  assert.deepEqual(values.quoteSettings, saved);
+
+  toggleToday(true);
+  await settle();
+  writes[5].resolve();
+  await settle();
+  assert.equal(todayNotice.dataset.message, 'saved');
+  assert.equal(today.disabled, false);
+  assert.equal(today.checked, true);
+  assert.deepEqual(values.quoteSettings, { ...saved, display: { ...display, today: true } });
+  assert.equal(number.value, '8.75');
+  assert.equal(days.value, 'day-before');
 });

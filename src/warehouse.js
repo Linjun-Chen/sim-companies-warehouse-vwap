@@ -498,14 +498,22 @@
     selected.select();
   }
 
-  function discountButton(resource, quality, discount, line) {
+  function discountButton(resource, quality, discount, line, compact = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'scwv-discount-trigger';
-    button.textContent = text('discountApplied', discount);
+    const applied = text('discountApplied', discount);
+    if (compact) {
+      const rate = quoteGroup('scwv-rate');
+      rate.dir = 'ltr';
+      rate.textContent = discount ? `−${discount}%` : '0%';
+      button.append(rate);
+    } else {
+      button.textContent = applied;
+    }
     button.append(quoteIcon('edit'));
-    button.title = text('editDiscounts');
-    button.setAttribute('aria-label', `${text('editDiscounts')} · Q${quality} · ${text('discountApplied', discount)}`);
+    button.title = `${text('editDiscounts')} · Q${quality} · ${applied}`;
+    button.setAttribute('aria-label', button.title);
     button.setAttribute('aria-haspopup', 'dialog');
     isolateQuoteControl(button);
     button.addEventListener('click', event => {
@@ -555,25 +563,14 @@
     return icon;
   }
 
-  // The same labels remain on each value for screen readers and narrow layouts.
-  function productHeader(actions) {
-    const header = quoteGroup('scwv-product-header');
-    header.append(actions);
-    for (const [field, key] of [['vwap', 'quoteBasePrice'], ['discounted', 'quoteDiscountedPrice']]) {
-      if (!preferences.display[field]) continue;
-      const caption = quoteGroup('scwv-column-label');
-      caption.setAttribute('aria-hidden', 'true');
-      caption.textContent = text(key);
-      header.append(caption);
-    }
-    return header;
-  }
-
   function quoteDate(date, basis = false) {
     const stamp = document.createElement('small');
     stamp.className = 'scwv-quote-date';
     stamp.dir = 'ltr';
-    stamp.textContent = `${date} UTC`;
+    const year = quoteGroup('scwv-date-year');
+    year.textContent = date.slice(0, 5);
+    stamp.append(year, `${date.slice(5)} UTC`);
+    stamp.title = stamp.textContent;
     if (basis) {
       const value = stamp.textContent;
       const isolated = direction(language) === 'rtl' ? `\u2066${value}\u2069` : value;
@@ -632,11 +629,11 @@
     heading.title = title;
     const actions = quoteGroup('scwv-summary-actions');
     if (quote?.status === 'price') {
-      if (vwap) prices.append(textPart(text('quoteBasePrice'), priceText(quote.vwap)));
+      if (vwap) prices.append(textPart(incoming ? text('quoteBasePrice') : 'VWAP', priceText(quote.vwap)));
       let basis = quote.vwap;
       if (discounted) {
         const reference = quote.vwap * (1 - discount / 100);
-        prices.append(discountedPart(text('quoteDiscountedPrice'), reference));
+        prices.append(discountedPart(text(incoming ? 'quoteDiscountedPrice' : 'discounted'), reference));
         if (incoming) basis = Number(priceText(reference, true));
       }
       if (incoming) {
@@ -660,12 +657,17 @@
         prices.append(nextRead);
       }
     }
-    if (quote?.provisional) prices.append(provisionalLabel());
-    if (discounted) actions.append(discountButton(resource, quality, discount, line));
+    if (quote?.provisional) (incoming ? prices : heading).append(provisionalLabel());
+    if (discounted) actions.append(discountButton(resource, quality, discount, line, !incoming));
     if (chart) actions.append(chart);
     if (panel) actions.append(detailsToggle(panel));
-    if (incoming) summary.append(heading, prices, actions);
-    else summary.append(productHeader(actions), heading, prices);
+    if (incoming) {
+      summary.append(heading, prices, actions);
+    } else {
+      const row = quoteGroup('scwv-product-line');
+      row.append(heading, prices);
+      summary.append(row, actions);
+    }
     return summary;
   }
 
@@ -786,8 +788,6 @@
       pill.lang = language;
       pill.dir = direction(language);
       pill.dataset.layout = display.layout;
-      if (context.detail) pill.dataset.columns = display.vwap && display.discounted ? 'both' :
-        display.vwap ? 'vwap' : 'discounted';
       const children = days.map(({ date, label, quote }, index) => {
         const sent = label === 'contractDay';
         const daily = document.createElement('span');
@@ -805,7 +805,7 @@
 
         if (quote?.status === 'price') {
           if (display.vwap) {
-            const caption = compact ? text('quoteBasePrice') : text(`${label}Vwap`);
+            const caption = context.detail ? 'VWAP' : compact ? text('quoteBasePrice') : text(`${label}Vwap`);
             prices.append(textPart(caption, priceText(quote.vwap)));
           }
           if (sent) {
@@ -814,7 +814,7 @@
             prices.append(comparison);
           }
           if (display.discounted) {
-            const afterDiscount = text('quoteDiscountedPrice');
+            const afterDiscount = text(context.detail ? 'discounted' : 'quoteDiscountedPrice');
             const caption = display.vwap || compact ? afterDiscount : `${text(label)} · ${afterDiscount}`;
             prices.append(discountedPart(caption, quote.vwap * (1 - discount / 100), edit));
           }

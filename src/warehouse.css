@@ -13,6 +13,8 @@ div:has(> .scwv-product-quote) > span:nth-child(-n+2) {
 }
 
 div:has(> .scwv-product-quote) {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
 }
 
@@ -61,13 +63,28 @@ div:has(> .scwv-product-quote) {
 }
 
 .scwv-quote.scwv-product-quote {
-  inline-size: min(100%, 36em);
-  flex: 1 1 28em;
-  max-inline-size: min(100%, 36em);
-  margin-inline-start: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 1px;
+  font-size: max(12px, 0.75em);
+  flex: 1 1 21em;
+  max-inline-size: min(calc(100% - 6px), 39em);
+  margin-block: 0;
+  padding-block: 0;
+  padding-inline-start: 6px;
+  border-block: 0;
+  border-inline-start: 1px solid var(--scwv-line);
 }
 
-.scwv-product-quote[data-layout="stacked"] { flex-basis: 100%; }
+.scwv-product-quote[data-layout="stacked"] {
+  flex-basis: 100%;
+  max-inline-size: 100%;
+  grid-template-columns: minmax(0, 36em) auto;
+  justify-content: start;
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
 
 .scwv-daily-quote,
 .scwv-detail-values,
@@ -101,7 +118,6 @@ div:has(> .scwv-product-quote) {
 
 .scwv-price-label,
 .scwv-status,
-.scwv-column-label,
 .scwv-quote small { color: var(--scwv-muted); }
 
 .scwv-quote small {
@@ -212,8 +228,7 @@ div:has(> .scwv-product-quote) {
 .scwv-copy-status { font-size: 0.92em; }
 
 .scwv-copy-status:empty,
-.scwv-discounted-price:has([data-copied="true"]) .scwv-copy-status,
-.scwv-product-quote .scwv-price-label {
+.scwv-discounted-price:has([data-copied="true"]) .scwv-copy-status {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -289,65 +304,83 @@ div:has(> .scwv-product-quote) {
   .scwv-contract-summary-line .scwv-summary-actions { margin-inline-start: 0; }
 }
 
-/* All selected product days share one header and the same price columns. */
-.scwv-product-quote {
-  --scwv-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1.2fr);
-}
-
-.scwv-product-quote:not([data-columns="both"]) {
-  --scwv-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-}
-
-.scwv-product-quote :is(.scwv-product-header, .scwv-product-summary, .scwv-daily-quote) {
-  display: grid;
-  grid-template-columns: var(--scwv-columns);
-  gap: 1px 6px;
-  align-items: center;
-  text-align: end;
-  padding-block: 2px;
-}
-
-.scwv-product-header {
-  grid-row: 1;
-  grid-column: 1 / -1;
-  font-size: 0.94em;
-  margin-block-end: 2px;
-}
-
-.scwv-product-quote :is(.scwv-detail-values, .scwv-summary-prices, .scwv-prices, .scwv-quote-meta) {
+/* Each day is one price line. Actions are shared by the entire stock grade. */
+.scwv-product-summary,
+.scwv-product-quote :is(.scwv-detail-values, .scwv-quote-meta) {
   display: contents;
 }
 
-.scwv-product-header .scwv-summary-actions:empty { display: flex; }
-
-.scwv-product-quote .scwv-discounted-price { grid-column: -2; justify-content: flex-end; }
-.scwv-product-quote .scwv-status { grid-column: 2 / -1; }
-.scwv-product-quote :is(.scwv-provisional, small:not(.scwv-quote-date)) { grid-column: 2 / -1; }
-.scwv-product-quote .scwv-copy-price { min-inline-size: min(100%, 6.25em); justify-content: space-between; }
-
-@container scwv (max-width: 26em) {
-  .scwv-product-header :is(button, a) { padding-inline: 4px; }
-  .scwv-product-header .scwv-summary-actions:not(:empty) {
-    grid-column: 1 / -1;
-    justify-content: space-between;
-  }
-  .scwv-product-header .scwv-summary-actions + .scwv-column-label { grid-column: 2; }
+.scwv-product-line,
+.scwv-product-quote .scwv-daily-quote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 5px;
 }
 
-@container scwv (max-width: 17em) {
-  .scwv-product-quote :is(.scwv-product-header, .scwv-product-summary, .scwv-daily-quote) {
-    display: flex;
-    text-align: start;
-    flex-wrap: wrap;
-    gap: 3px 8px;
+.scwv-product-details {
+  grid-column: 1;
+  display: grid;
+  gap: 1px;
+}
+
+.scwv-product-quote :is(.scwv-summary-prices, .scwv-prices) {
+  flex-grow: 1;
+  gap: 1px 5px;
+}
+
+.scwv-product-quote .scwv-day {
+  flex: 1 1 4.6em;
+  gap: 1px 3px;
+  line-height: 1.15;
+}
+.scwv-product-quote .scwv-quote-date { order: 1; }
+.scwv-product-quote .scwv-discounted-price { gap: 1px 3px; }
+.scwv-product-quote :is(.scwv-market-price, .scwv-discounted-price) { margin-inline-start: auto; }
+.scwv-product-quote .scwv-price-label { font-size: max(11px, 0.92em); }
+.scwv-product-quote button.scwv-copy-price { padding: 1px 3px; gap: 4px; }
+
+.scwv-product-quote .scwv-summary-actions:not(:empty) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  margin-inline-start: 5px;
+}
+
+.scwv-product-quote .scwv-summary-actions :is(button, a) {
+  padding: 1px 3px;
+  gap: 3px;
+}
+
+.scwv-product-quote:not(:has(.scwv-product-details)) .scwv-summary-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+@container scwv (max-width: 30em) {
+  .scwv-product-quote .scwv-date-year,
+  .scwv-product-quote:not(:lang(zh-CN), :lang(ja), :lang(ko)) .scwv-chart-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .scwv-product-header { flex-basis: 100%; }
-  .scwv-product-header .scwv-column-label { display: none; }
-  .scwv-product-quote .scwv-price-label {
-    position: static;
-    inline-size: auto;
-    block-size: auto;
-    clip-path: none;
+  .scwv-product-quote :is(.scwv-summary-prices, .scwv-prices) {
+    flex-grow: 0;
+    margin-inline-start: auto;
+  }
+}
+
+@container scwv (max-width: 23em) {
+  .scwv-product-quote .scwv-summary-actions:not(:empty) {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-inline-start: 0;
   }
 }
 

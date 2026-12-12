@@ -14,7 +14,8 @@ To update, extract the new files over the original folder. Click **Reload** on t
 
 ## Quote settings
 
-- Product pages show the market VWAP and discounted price side by side for each selected UTC date. Click the discounted amount to copy the unit price. A check mark confirms the copy. For example, clicking `$9.367` copies `9.367` for the contract price field.
+- Product pages put quotes next to the quantity and quality by default. Yesterday and the day before share the discount and chart controls. Narrow rows wrap automatically and show month and day in UTC. Hover over the date for the year. Select **New line** under **Display and data** to keep prices below the quantity.
+- Each row pairs the market VWAP with the discounted price for the same UTC date. Click the discounted amount to copy the unit price. A check mark confirms the copy. For example, clicking `$9.367` copies `9.367` for the contract price field.
 - Click the percentage with the pencil icon to edit the product default and the discounts for Q0 through Q12. The current quality is highlighted. Leave a field blank to inherit, or enter 0 for no discount. Saving recalculates prices immediately using locally stored quotes. If the discounted price is hidden, enable it under **Display and data**.
 - Each incoming offer shows the comparison date, market VWAP and copyable discounted price. The comparison uses the displayed discounted unit price, or VWAP when discounts are hidden. Click the bar chart for the daily chart at that quality. Open **Quote details** for the sent-day and historical quotes.
 - Set the default discount and choose yesterday, the day before yesterday, or both days for historical quotes in the toolbar popup. The preview shows the exact UTC dates. Turn on **Show today’s intraday prices** in the popup or under **Display and data**.

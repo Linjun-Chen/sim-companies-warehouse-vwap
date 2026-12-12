@@ -260,7 +260,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   for (const quality of qualities) {
     await advance(REQUEST_INTERVAL_MS);
     const price = (6 + quality / 10).toFixed(3);
-    assert.equal(productSummary(quality).querySelector('.scwv-market-price').textContent, `市价 VWAP $${price}`);
+    assert.equal(productSummary(quality).querySelector('.scwv-market-price').textContent, `VWAP $${price}`);
     assert.equal(productSummary(quality).dataset.sourceDate, '2026-11-25');
     assert.ok(productSummary(quality).querySelector('.scwv-provisional'));
     assert.equal(displayedDays(quality)[0].dataset.date, '2026-11-24');
@@ -278,23 +278,27 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.ok(requests.slice(1).every((request, index) => request.time - requests[index].time >= REQUEST_INTERVAL_MS));
 
   await storage.local.set({ discount: 5 });
-  assert.match(productSummary(5).textContent, /下调 5%.*今天 2026-11-25 UTC 市价 VWAP \$6\.500.*折后价 \$6\.175/);
-  const header = productSummary(5).querySelector('.scwv-product-header');
-  assert.deepEqual(Array.from(header.querySelectorAll('.scwv-column-label'), el => el.textContent),
-    ['市价 VWAP', '折后价']);
-  assert.equal(header.querySelectorAll('.scwv-icon[aria-hidden="true"]').length, 2);
+  const summaryLine = productSummary(5).querySelector('.scwv-product-line');
+  assert.match(summaryLine.textContent, /今天 2026-11-25 UTC.*暂定.*VWAP \$6\.500.*折后 \$6\.175/);
+  assert.equal(summaryLine.querySelector('.scwv-quote-date').title, '2026-11-25 UTC');
+  assert.equal(productSummary(5).querySelector('.scwv-product-header'), null);
+  assert.deepEqual(Array.from(summaryLine.querySelectorAll('.scwv-price-label'), el => el.textContent.trim()),
+    ['VWAP', '折后']);
+  const actions = productSummary(5).querySelector('.scwv-summary-actions');
+  assert.equal(actions.querySelectorAll('.scwv-icon[aria-hidden="true"]').length, 2);
+  assert.match(actions.querySelector('.scwv-discount-trigger').getAttribute('aria-label'), /Q5.*下调 5%/);
   assert.equal(displayedDays(5).length, 1);
   await storage.local.set({ quoteSettings: { language: 'en', quoteDays: 'day-before', display: showToday } });
   await settle();
   assert.equal(line(5).lang, 'en');
-  assert.match(line(5).textContent, /Day before yesterday 2026-11-23 UTC.*Market VWAP \$7\.500.*After discount \$7\.125/i);
+  assert.match(line(5).textContent, /Day before yesterday 2026-11-23 UTC.*VWAP \$7\.500.*Discounted \$7\.125/i);
   assert.equal(displayedDays(5).length, 1);
   await storage.local.set({ quoteSettings: { language: 'auto', quoteDays: 'both', display: showToday } });
   await settle();
   assert.equal(line(5).lang, 'zh-CN');
-  assert.match(productSummary(5).textContent, /市价 VWAP \$6\.500.*折后价 \$6\.175/);
-  assert.match(displayedDays(5)[0].textContent, /昨天 2026-11-24 UTC.*市价 VWAP \$8\.500.*折后价 \$8\.075/);
-  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*市价 VWAP \$7\.500.*折后价 \$7\.125/);
+  assert.match(productSummary(5).textContent, /VWAP \$6\.500.*折后 \$6\.175/);
+  assert.match(displayedDays(5)[0].textContent, /昨天 2026-11-24 UTC.*VWAP \$8\.500.*折后 \$8\.075/);
+  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*VWAP \$7\.500.*折后 \$7\.125/);
   assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-24', '2026-11-23']);
   assert.equal(line(5).querySelectorAll('a').length, 1);
   assert.equal(chart(5).textContent, '日线');
@@ -307,6 +311,16 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(productSummary(5).dataset.sourceDate, '2026-11-24');
   assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$8.075');
   assert.equal(window.document.activeElement, productSummary(5).querySelector('.scwv-copy-price'));
+  const activePrice = window.document.activeElement;
+  assert.equal(line(5).dataset.layout, 'inline');
+  await storage.local.set({ quoteSettings: { quoteDays: 'both', display: { layout: 'stacked' } } });
+  await settle();
+  assert.equal(line(5).dataset.layout, 'stacked');
+  assert.equal(window.document.activeElement, activePrice);
+  await storage.local.set({ quoteSettings: { quoteDays: 'both', display: { layout: 'inline' } } });
+  await settle();
+  assert.equal(line(5).dataset.layout, 'inline');
+  assert.equal(window.document.activeElement, activePrice);
   assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-23']);
   assert.equal(line(5).querySelector('.scwv-provisional'), null);
   assert.ok(chart(5));
@@ -328,18 +342,18 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   const rules = { 16: { discount: 10, days: 3, qualities: { 5: { discount: 0 }, 6: { quoteDays: 'yesterday' } } } };
   await storage.local.set({ productRules: rules });
   await settle();
-  assert.match(productSummary(5).textContent, /市价 VWAP \$6\.500.*折后价 \$6\.500/);
-  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*市价 VWAP \$7\.500.*折后价 \$7\.500/);
-  assert.match(productSummary(6).textContent, /市价 VWAP \$6\.600.*折后价 \$5\.940/);
+  assert.match(productSummary(5).textContent, /VWAP \$6\.500.*折后 \$6\.500/);
+  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*VWAP \$7\.500.*折后 \$7\.500/);
+  assert.match(productSummary(6).textContent, /VWAP \$6\.600.*折后 \$5\.940/);
   assert.equal(displayedDays(6).length, 1);
-  assert.match(productSummary(7).textContent, /市价 VWAP \$6\.700.*折后价 \$6\.030/);
-  assert.match(displayedDays(7)[1].textContent, /前天 2026-11-23 UTC.*市价 VWAP \$7\.700.*折后价 \$6\.930/);
+  assert.match(productSummary(7).textContent, /VWAP \$6\.700.*折后 \$6\.030/);
+  assert.match(displayedDays(7)[1].textContent, /前天 2026-11-23 UTC.*VWAP \$7\.700.*折后 \$6\.930/);
   assert.equal(requests.length, 14);
 
   const button = quality => line(quality).querySelector('.scwv-discount-trigger');
   assert.equal(line(5).querySelectorAll('.scwv-discount-trigger').length, 1);
-  assert.equal(button(5).textContent, '下调 0%');
-  assert.equal(button(6).textContent, '下调 10%');
+  assert.equal(button(5).textContent, '0%');
+  assert.equal(button(6).textContent, '−10%');
   const gameClick = t.mock.fn();
   const gameKey = t.mock.fn();
   line(5).parentElement.addEventListener('click', gameClick);
@@ -422,9 +436,9 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   waitForRuleWrite = undefined;
   assert.equal(editor.isConnected, false);
   assert.equal(productSummary(5).querySelector('.scwv-copy-price').textContent, '$6.013');
-  assert.equal(button(5).textContent, '下调 7.5%');
+  assert.equal(button(5).textContent, '−7.5%');
   assert.equal(productSummary(6).querySelector('.scwv-copy-price').textContent, '$6.600');
-  assert.equal(button(6).textContent, '下调 0%');
+  assert.equal(button(6).textContent, '0%');
   assert.equal(productDetails(5).hidden, false);
   assert.deepEqual(local.productRules, { 16: {
     discount: 7.5, days: 3, qualities: { 6: { quoteDays: 'yesterday', discount: 0 } },
@@ -472,15 +486,15 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
     await settle();
   };
   await reopen();
-  assert.match(productSummary(5).textContent, /2026-11-25 UTC.*市价 VWAP \$6\.500/);
-  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*市价 VWAP \$7\.500/);
-  assert.equal(productSummary(5).querySelector('.scwv-column-label').textContent, '市价 VWAP');
+  assert.match(productSummary(5).textContent, /2026-11-25 UTC.*VWAP \$6\.500/);
+  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*VWAP \$7\.500/);
+  assert.equal(productSummary(5).querySelector('.scwv-price-label').textContent.trim(), 'VWAP');
   assert.equal(requests.length, 14);
 
   await storage.local.set({ quoteSettings: { display: { ...showToday, date: false, vwap: false } } });
-  assert.match(productSummary(5).textContent, /今天.*折后价/);
-  assert.equal(productSummary(5).querySelector('.scwv-column-label').textContent, '折后价');
-  assert.match(displayedDays(5)[1].textContent, /前天 折后价/);
+  assert.match(productSummary(5).textContent, /今天.*折后/);
+  assert.equal(productSummary(5).querySelector('.scwv-price-label').textContent.trim(), '折后');
+  assert.match(displayedDays(5)[1].textContent, /前天 折后/);
   assert.equal(line(5).querySelector('.scwv-market-price'), null);
   assert.doesNotMatch(line(5).textContent, /UTC/);
   await storage.local.set({ quoteSettings: { quoteDays: 'day-before', display: { ...showToday, discounted: false } } });
@@ -488,7 +502,7 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(productSummary(5).dataset.sourceDate, '2026-11-25');
   assert.equal(line(5).querySelector('.scwv-copy-price, .scwv-discount-trigger, .scwv-details-toggle'), null);
   assert.deepEqual(displayedDays(5).map(day => day.dataset.date), ['2026-11-24', '2026-11-23']);
-  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*市价 VWAP \$7\.500/);
+  assert.match(displayedDays(5)[1].textContent, /前天 2026-11-23 UTC.*VWAP \$7\.500/);
   assert.equal(chart(5).textContent, '日线');
   assert.equal(chart(5).closest('.scwv-product-summary'), productSummary(5));
   await storage.local.set({ quoteSettings: { display: showToday } });
@@ -517,9 +531,9 @@ test('all grades queue automatically, reopen from cache and refresh at UTC midni
   assert.equal(requests.length, 15);
 
   await advance(REQUEST_INTERVAL_MS);
-  assert.match(displayedDays(1)[0].textContent, /昨天 2026-11-25 UTC.*市价 VWAP \$9\.100.*折后价 \$8\.418/);
-  assert.match(displayedDays(1)[1].textContent, /前天 2026-11-24 UTC.*市价 VWAP \$8\.100/);
-  assert.match(productSummary(1).textContent, /今天 2026-11-26 UTC.*市价 VWAP \$6\.100.*折后价 \$5\.643/);
+  assert.match(displayedDays(1)[0].textContent, /昨天 2026-11-25 UTC.*VWAP \$9\.100.*折后 \$8\.418/);
+  assert.match(displayedDays(1)[1].textContent, /前天 2026-11-24 UTC.*VWAP \$8\.100/);
+  assert.match(productSummary(1).textContent, /今天 2026-11-26 UTC.*暂定.*VWAP \$6\.100.*折后 \$5\.643/);
   assert.equal(requests.length, 16);
 
   window.document.querySelector('#stock a').href = '/zh-CN/encyclopedia/1/resource/16/';

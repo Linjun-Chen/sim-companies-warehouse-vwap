@@ -266,7 +266,9 @@
     part.className = 'scwv-market-price';
     const number = document.createElement('b');
     number.textContent = value;
-    part.append(`${label} `, number);
+    const caption = quoteGroup('scwv-price-label');
+    caption.textContent = `${label} `;
+    part.append(caption, number);
     return part;
   }
 
@@ -295,8 +297,10 @@
     button.textContent = priceText(amount);
     button.title = text('copyPrice', button.textContent);
     button.setAttribute('aria-label', button.title);
+    button.append(quoteIcon('copy'));
     const status = document.createElement('output');
     status.className = 'scwv-copy-status';
+    status.setAttribute('role', 'status');
     const value = priceText(amount, true);
     let timer;
     let attempt = 0;
@@ -306,6 +310,7 @@
       if (!checkConnection()) return;
       const clicked = ++attempt;
       clearTimeout(timer);
+      delete button.dataset.copied;
       status.textContent = '';
       let message;
       try {
@@ -315,8 +320,12 @@
         message = 'copyPriceFailed';
       }
       if (clicked !== attempt || !button.isConnected) return;
+      button.dataset.copied = String(message === 'priceCopied');
       status.textContent = text(message);
-      timer = setTimeout(() => { status.textContent = ''; }, 2000);
+      timer = setTimeout(() => {
+        delete button.dataset.copied;
+        status.textContent = '';
+      }, 2000);
     });
     const actions = quoteGroup('scwv-price-controls');
     actions.append(button);
@@ -416,7 +425,8 @@
     const base = addField(form, text('productDefault'), null, product.discount);
     base.className = 'scwv-discount-default';
     for (let grade = 0; grade <= 12; grade += 1) {
-      addField(fields, `Q${grade}`, grade, product.qualities?.[grade]?.discount);
+      const field = addField(fields, `Q${grade}`, grade, product.qualities?.[grade]?.discount);
+      if (grade === quality) field.className = 'scwv-selected-grade';
     }
     function updateInheritance() {
       const [{ input: productDiscount }, ...grades] = inputs;
@@ -493,6 +503,7 @@
     button.type = 'button';
     button.className = 'scwv-discount-trigger';
     button.textContent = text('discountApplied', discount);
+    button.append(quoteIcon('edit'));
     button.title = text('editDiscounts');
     button.setAttribute('aria-label', `${text('editDiscounts')} · Q${quality} · ${text('discountApplied', discount)}`);
     button.setAttribute('aria-haspopup', 'dialog');
@@ -538,27 +549,54 @@
     return group;
   }
 
+  function quoteIcon(name) {
+    const icon = quoteGroup(`scwv-icon scwv-icon-${name}`);
+    icon.setAttribute('aria-hidden', 'true');
+    return icon;
+  }
+
+  // The same labels remain on each value for screen readers and narrow layouts.
+  function productHeader(actions) {
+    const header = quoteGroup('scwv-product-header');
+    header.append(actions);
+    for (const [field, key] of [['vwap', 'quoteBasePrice'], ['discounted', 'quoteDiscountedPrice']]) {
+      if (!preferences.display[field]) continue;
+      const caption = quoteGroup('scwv-column-label');
+      caption.setAttribute('aria-hidden', 'true');
+      caption.textContent = text(key);
+      header.append(caption);
+    }
+    return header;
+  }
+
   function quoteDate(date, basis = false) {
     const stamp = document.createElement('small');
     stamp.className = 'scwv-quote-date';
+    stamp.dir = 'ltr';
+    stamp.textContent = `${date} UTC`;
     if (basis) {
-      const value = `${date} UTC`;
+      const value = stamp.textContent;
       const isolated = direction(language) === 'rtl' ? `\u2066${value}\u2069` : value;
-      stamp.textContent = text('quoteBasedOn', isolated);
-    } else {
-      stamp.dir = 'ltr';
-      stamp.textContent = `${date} UTC`;
+      stamp.title = text('quoteBasedOn', isolated);
+      stamp.setAttribute('aria-label', stamp.title);
     }
     return stamp;
   }
 
-  function appendQuoteDetails(row, label, prices, meta) {
+  function quoteDay(label, stamp) {
+    const day = quoteGroup('scwv-day');
     const period = quoteGroup('scwv-quote-period');
     period.textContent = `${text(label)} `;
+    day.append(period);
+    if (stamp) day.append(stamp, ' ');
+    return day;
+  }
+
+  function appendQuoteDetails(row, label, prices, meta, stamp) {
     const values = quoteGroup('scwv-detail-values');
     values.append(prices);
     if (meta.childElementCount) values.append(meta);
-    row.append(period, values);
+    row.append(quoteDay(label, stamp), values);
   }
 
   function provisionalLabel() {
@@ -572,7 +610,9 @@
     link.href = `/market/resource/${resource}/chart/?realm=${realm}&quality=${quality}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = text('chart');
+    const label = quoteGroup('scwv-chart-label');
+    label.textContent = text('chart');
+    link.append(quoteIcon('chart'), label);
     link.title = text('chartHint', quality);
     isolateQuoteControl(link);
     link.addEventListener('click', event => event.stopPropagation());
@@ -588,26 +628,28 @@
     summary.dataset.state = quote?.status ?? 'checking';
     const { discounted, vwap } = preferences.display;
     const prices = quoteGroup('scwv-summary-prices');
-    const heading = quoteGroup('scwv-quote-period');
-    heading.textContent = text(label);
+    const heading = quoteDay(label, preferences.display.date && quoteDate(date, incoming && discounted));
     heading.title = title;
     const actions = quoteGroup('scwv-summary-actions');
     if (quote?.status === 'price') {
       if (vwap) prices.append(textPart(text('quoteBasePrice'), priceText(quote.vwap)));
-      const difference = quoteGroup('scwv-comparison');
+      let basis = quote.vwap;
       if (discounted) {
         const reference = quote.vwap * (1 - discount / 100);
         prices.append(discountedPart(text('quoteDiscountedPrice'), reference));
-        if (incoming) {
-          const rounded = Number(priceText(reference, true));
-          difference.textContent = referenceComparison(offer, rounded, true);
-          difference.title = referenceComparison(offer, rounded);
-        }
-      } else if (incoming) {
-        difference.textContent = contractComparison(offer, quote.vwap, true);
-        difference.title = contractComparison(offer, quote.vwap);
+        if (incoming) basis = Number(priceText(reference, true));
       }
-      if (incoming) prices.append(difference);
+      if (incoming) {
+        const difference = quoteGroup('scwv-comparison');
+        const compare = discounted ? referenceComparison : contractComparison;
+        difference.textContent = compare(offer, basis, true);
+        difference.title = compare(offer, basis);
+        if (offer !== undefined) {
+          const delta = basis === 0 ? offer : quoteDifference(offer, basis);
+          difference.dataset.direction = delta > 0 ? 'above' : delta < 0 ? 'below' : 'equal';
+        }
+        prices.append(difference);
+      }
     } else {
       const status = quoteGroup('scwv-status');
       status.textContent = message;
@@ -619,11 +661,11 @@
       }
     }
     if (quote?.provisional) prices.append(provisionalLabel());
-    if (preferences.display.date) prices.append(quoteDate(date, incoming && discounted));
     if (discounted) actions.append(discountButton(resource, quality, discount, line));
     if (chart) actions.append(chart);
     if (panel) actions.append(detailsToggle(panel));
-    summary.append(heading, actions, prices);
+    if (incoming) summary.append(heading, prices, actions);
+    else summary.append(productHeader(actions), heading, prices);
     return summary;
   }
 
@@ -632,6 +674,7 @@
     toggle.type = 'button';
     toggle.className = 'scwv-details-toggle scwv-contract-details-toggle';
     toggle.textContent = text('contractQuoteDetails');
+    toggle.append(quoteIcon('chevron'));
     toggle.setAttribute('aria-controls', panel.id);
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     isolateQuoteControl(toggle);
@@ -743,6 +786,8 @@
       pill.lang = language;
       pill.dir = direction(language);
       pill.dataset.layout = display.layout;
+      if (context.detail) pill.dataset.columns = display.vwap && display.discounted ? 'both' :
+        display.vwap ? 'vwap' : 'discounted';
       const children = days.map(({ date, label, quote }, index) => {
         const sent = label === 'contractDay';
         const daily = document.createElement('span');
@@ -799,8 +844,7 @@
           meta.append(chartLink({ realm: context.realm, resource }, quality, text));
         }
         if (compact) {
-          if (stamp) meta.append(stamp);
-          appendQuoteDetails(daily, label, prices, meta);
+          appendQuoteDetails(daily, label, prices, meta, stamp);
         } else {
           daily.append(prices);
           if (meta.childElementCount) daily.append(meta);

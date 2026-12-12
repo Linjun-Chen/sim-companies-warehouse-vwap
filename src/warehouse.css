@@ -1,143 +1,354 @@
-.scwv-quote {
-  --scwv-divider: color-mix(in srgb, currentColor 21%, transparent);
-  --scwv-highlight: color-mix(in srgb, currentColor 9%, transparent);
-  border-inline-start: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  color: inherit;
-  display: inline-flex;
-  flex-direction: column;
-  gap: 0.24em;
-  margin-block: 0.15em;
-  margin-inline-start: 0.62em;
-  padding-inline-start: 0.62em;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  vertical-align: middle;
-  font-size: 0.82em;
-  font-weight: 400;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-
-.scwv-daily-quote,
-.scwv-prices,
-.scwv-quote-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15em 0.62em;
+/* Keep the host's icons at their natural size. Only match rows with our
+   direct child, so cleanup also releases all host layout adjustments. */
+div:has(> div > .scwv-contract-quote),
+div:has(> .scwv-contract-quote) {
   min-inline-size: 0;
+  flex-grow: 1;
 }
 
-.scwv-prices {
-  overflow-wrap: anywhere;
-}
-
-.scwv-discounted-price,
-.scwv-price-controls {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  min-inline-size: 0;
-  row-gap: 0.15em;
-}
-
-.scwv-price-controls {
-  max-inline-size: 100%;
-  column-gap: 0.34em;
-}
-
-.scwv-price-label {
-  margin-inline-end: 0.34em;
-}
-
-.scwv-market-price b,
-.scwv-copy-price,
-.scwv-discount-trigger,
-.scwv-quote-meta a {
+div:has(> div > .scwv-contract-quote) > :is(:first-child, a),
+div:has(> .scwv-product-quote) > span:nth-child(-n+2) {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
-.scwv-quote-meta {
-  column-gap: 0.7em;
-  color: color-mix(in srgb, currentColor 85%, transparent);
-  font-size: 0.88em;
+div:has(> .scwv-product-quote) {
+  flex-wrap: wrap;
 }
 
-.scwv-quote-meta > small {
-  font-size: inherit;
+.scwv-quote {
+  --scwv-line: color-mix(in srgb, currentColor 15%, transparent);
+  --scwv-muted: color-mix(in srgb, currentColor 76%, transparent);
+  --scwv-accent: color-mix(in srgb, currentColor 55%, #009db8);
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-block: 4px;
+  margin-inline-start: 6px;
+  max-inline-size: calc(100% - 6px);
+  min-inline-size: 0;
+  box-sizing: border-box;
+  vertical-align: middle;
+  color: inherit;
+  font: 400 max(12px, 0.84em)/1.35 system-ui, "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  text-transform: none;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.scwv-quote-meta > a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 0.19em;
-}
-
-.scwv-quote-meta > a:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.scwv-quote :is(.scwv-discount-trigger, .scwv-copy-price) {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  padding: 0 0.15em;
-  text-decoration: underline;
-  text-underline-offset: 0.19em;
-}
-
-.scwv-quote .scwv-copy-price {
-  position: relative;
-  background: var(--scwv-highlight);
-  border-radius: 0.22em;
-  font-weight: 700;
-  min-block-size: 1.5em;
-  padding-inline: 0.24em 1.22em;
-  text-decoration-style: dotted;
-}
-
-.scwv-copy-price::before,
-.scwv-copy-price::after {
-  position: absolute;
-  inset-inline-end: 0.27em;
-  inset-block-start: 0.42em;
-  inline-size: 0.42em;
-  block-size: 0.46em;
+.scwv-quote :where(span, small, button, a, output) {
   box-sizing: border-box;
-  border: 1px solid currentColor;
-  border-radius: 0.08em;
-  content: "";
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.scwv-quote[data-layout="stacked"],
+.scwv-quote.scwv-contract-quote {
+  display: flex;
+  margin-inline-start: 0;
+  max-inline-size: 100%;
+  flex-basis: 100%;
+}
+
+.scwv-compact-quote {
+  container: scwv / inline-size;
+  gap: 0;
+  padding-block: 3px;
+  border-block: 1px solid var(--scwv-line);
+  inline-size: min(100%, 54em);
+}
+
+.scwv-quote.scwv-product-quote {
+  inline-size: min(100%, 36em);
+  flex: 1 1 28em;
+  max-inline-size: min(100%, 36em);
+  margin-inline-start: 0;
+}
+
+.scwv-product-quote[data-layout="stacked"] { flex-basis: 100%; }
+
+.scwv-daily-quote,
+.scwv-detail-values,
+.scwv-prices,
+.scwv-quote-meta,
+.scwv-quote-summary,
+.scwv-summary-actions,
+.scwv-summary-prices,
+.scwv-discounted-price,
+.scwv-price-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+}
+
+.scwv-discounted-price,
+.scwv-price-controls,
+.scwv-summary-actions { gap: 4px; }
+
+.scwv-day {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  text-align: start;
+}
+
+.scwv-quote-period,
+.scwv-market-price b { font-weight: 650; }
+
+.scwv-price-label,
+.scwv-status,
+.scwv-column-label,
+.scwv-quote small { color: var(--scwv-muted); }
+
+.scwv-quote small {
+  font-size: max(11px, 0.87em);
+  unicode-bidi: isolate;
+}
+
+.scwv-quote .scwv-provisional {
+  font-size: 0.9em;
+  font-weight: 600;
+  color: color-mix(in srgb, currentColor 55%, #d98d13);
+}
+
+/* Every action keeps a dedicated, non-shrinking icon and a full click target. */
+.scwv-quote :is(button, a, a:visited) {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-block-size: 26px;
+  min-inline-size: min(100%, 26px);
+  padding: 3px 6px;
+  border: 1px solid var(--scwv-line);
+  border-radius: 5px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  text-transform: none;
+  text-decoration: none;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scwv-quote button.scwv-copy-price {
+  color: var(--scwv-accent);
+  background: color-mix(in srgb, #009db8 14%, transparent);
+  border-color: color-mix(in srgb, #009db8 34%, transparent);
+  font-weight: 700;
+  font-size: 1.06em;
+  padding-inline: 8px;
+  gap: 7px;
+}
+
+.scwv-quote :is(button, a):hover,
+.scwv-quote .scwv-details-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-color: currentColor;
+}
+
+.scwv-icon {
+  display: inline-block;
+  flex: none;
+  position: relative;
+  inline-size: 14px;
+  block-size: 14px;
   pointer-events: none;
 }
 
-.scwv-copy-price::before {
-  inset-inline-end: 0.43em;
-  inset-block-start: 0.58em;
-  border-block-start: 0;
-  border-inline-end: 0;
+.scwv-icon-copy::before,
+.scwv-icon-copy::after,
+.scwv-icon-chevron::before {
+  content: "";
+  position: absolute;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
 }
 
-.scwv-quote .scwv-copy-price:hover {
-  background: color-mix(in srgb, currentColor 19%, transparent);
+.scwv-icon-copy::before { inset: 0 0 3px 3px; }
+.scwv-icon-copy::after { inset: 4px 4px 0 0; border-width: 0 0 1.5px 1.5px; }
+.scwv-icon-chart {
+  background: linear-gradient(currentColor 0 0) 1px 95% / 3px 45%,
+              linear-gradient(currentColor 0 0) center 95% / 3px 72%,
+              linear-gradient(currentColor 0 0) right 1px bottom 0 / 3px 98%;
+  background-repeat: no-repeat;
 }
 
-.scwv-copy-status:not(:empty) {
-  margin-inline-start: 0.35em;
-  font-size: 0.86em;
+.scwv-icon-edit {
+  background: currentColor;
+  clip-path: polygon(5% 95%, 12% 70%, 66% 16%, 84% 34%, 30% 88%,
+    5% 95%, 74% 8%, 81% 1%, 99% 19%, 92% 26%, 74% 8%);
 }
 
-.scwv-copy-price:focus-visible,
-.scwv-discount-trigger:focus-visible,
+.scwv-icon-chevron::before {
+  inset: 2px 3px 4px;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  border-radius: 0;
+}
+
+.scwv-details-toggle[aria-expanded="true"] .scwv-icon-chevron { transform: rotate(180deg); }
+
+.scwv-quote button[data-copied="true"] {
+  color: color-mix(in srgb, currentColor 53%, #00a764);
+  background: color-mix(in srgb, #00a764 18%, transparent);
+}
+
+.scwv-copy-price[data-copied="true"] .scwv-icon-copy::before {
+  inset: 0 4px 2px;
+  border-width: 0 2px 2px 0;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+.scwv-copy-price[data-copied="true"] .scwv-icon-copy::after { content: none; }
+.scwv-copy-status { font-size: 0.92em; }
+
+.scwv-copy-status:empty,
+.scwv-discounted-price:has([data-copied="true"]) .scwv-copy-status,
+.scwv-product-quote .scwv-price-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.scwv-quote :focus-visible,
 .scwv-discount-editor :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+/* Contract amounts and the comparison come before the secondary actions. */
+.scwv-quote-details[hidden] { display: none; }
+.scwv-contract-summary-line { gap: 5px 10px; }
+.scwv-summary-actions:empty { display: none; }
+.scwv-contract-summary-line .scwv-summary-actions {
+  margin-inline-start: auto;
+  font-size: max(12px, 0.94em);
+}
+.scwv-summary-actions :is(a, a:visited, button) { border-color: transparent; }
+.scwv-summary-actions .scwv-discount-trigger { background: color-mix(in srgb, currentColor 6%, transparent); }
+.scwv-contract-summary-line :is(.scwv-day, .scwv-market-price, .scwv-discounted-price) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.scwv-contract-summary-line .scwv-price-label { font-size: max(11px, 0.88em); }
+.scwv-contract-summary-line .scwv-market-price b { line-height: 26px; }
+.scwv-contract-quote .scwv-summary-prices { display: contents; }
+.scwv-contract-quote .scwv-comparison { font-weight: 600; }
+.scwv-comparison[data-direction="above"] { color: color-mix(in srgb, currentColor 50%, #e68021); }
+.scwv-comparison[data-direction="below"] { color: color-mix(in srgb, currentColor 50%, #00aa73); }
+
+.scwv-contract-details:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 5px;
+  padding-block: 5px 1px;
+  border-block-start: 1px solid var(--scwv-line);
+}
+
+.scwv-contract-details .scwv-daily-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr);
+}
+.scwv-contract-details .scwv-day { flex-direction: column; align-items: flex-start; }
+.scwv-contract-details .scwv-quote-meta { margin-inline-start: auto; }
+.scwv-sent-quote { padding-block-end: 4px; border-block-end: 1px solid var(--scwv-line); }
+
+@container scwv (max-width: 49em) {
+  .scwv-contract-summary-line { gap: 4px 8px; }
+  .scwv-contract-summary-line .scwv-summary-actions :is(a, button) { padding-inline: 4px; }
+}
+
+@container scwv (max-width: 42em) {
+  .scwv-contract-summary-line .scwv-chart-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container scwv (max-width: 31em) {
+  .scwv-contract-quote .scwv-day { flex-basis: 100%; flex-direction: row; gap: 1px 8px; align-items: center; }
+  .scwv-contract-details .scwv-daily-quote { display: flex; }
+  .scwv-contract-details :is(.scwv-detail-values, .scwv-prices) { display: contents; }
+  .scwv-contract-details .scwv-quote-meta,
+  .scwv-contract-summary-line .scwv-summary-actions { margin-inline-start: 0; }
+}
+
+/* All selected product days share one header and the same price columns. */
+.scwv-product-quote {
+  --scwv-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1.2fr);
+}
+
+.scwv-product-quote:not([data-columns="both"]) {
+  --scwv-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+
+.scwv-product-quote :is(.scwv-product-header, .scwv-product-summary, .scwv-daily-quote) {
+  display: grid;
+  grid-template-columns: var(--scwv-columns);
+  gap: 1px 6px;
+  align-items: center;
+  text-align: end;
+  padding-block: 2px;
+}
+
+.scwv-product-header {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  font-size: 0.94em;
+  margin-block-end: 2px;
+}
+
+.scwv-product-quote :is(.scwv-detail-values, .scwv-summary-prices, .scwv-prices, .scwv-quote-meta) {
+  display: contents;
+}
+
+.scwv-product-header .scwv-summary-actions:empty { display: flex; }
+
+.scwv-product-quote .scwv-discounted-price { grid-column: -2; justify-content: flex-end; }
+.scwv-product-quote .scwv-status { grid-column: 2 / -1; }
+.scwv-product-quote :is(.scwv-provisional, small:not(.scwv-quote-date)) { grid-column: 2 / -1; }
+.scwv-product-quote .scwv-copy-price { min-inline-size: min(100%, 6.25em); justify-content: space-between; }
+
+@container scwv (max-width: 26em) {
+  .scwv-product-header :is(button, a) { padding-inline: 4px; }
+  .scwv-product-header .scwv-summary-actions:not(:empty) {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .scwv-product-header .scwv-summary-actions + .scwv-column-label { grid-column: 2; }
+}
+
+@container scwv (max-width: 17em) {
+  .scwv-product-quote :is(.scwv-product-header, .scwv-product-summary, .scwv-daily-quote) {
+    display: flex;
+    text-align: start;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+  }
+  .scwv-product-header { flex-basis: 100%; }
+  .scwv-product-header .scwv-column-label { display: none; }
+  .scwv-product-quote .scwv-price-label {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+  }
 }
 
 .scwv-discount-editor {
@@ -150,7 +361,7 @@
   max-block-size: calc(100% - 1.5rem);
   padding: 1rem;
   border: 1px solid var(--scwv-line);
-  border-radius: 0;
+  border-radius: 12px;
   background: Canvas;
   color: CanvasText;
   font: 14px/1.45 system-ui, "Microsoft YaHei", sans-serif;
@@ -159,7 +370,7 @@
 
 .scwv-discount-editor[data-theme="light"] { color-scheme: light; }
 .scwv-discount-editor[data-theme="dark"] { color-scheme: dark; }
-.scwv-discount-editor::backdrop { background: rgb(0 0 0 / 35%); }
+.scwv-discount-editor::backdrop { background: rgb(0 0 0 / 50%); }
 
 .scwv-discount-editor h2 {
   margin: 0 0 0.7rem;
@@ -182,8 +393,8 @@
 
 .scwv-discount-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.3rem), 1fr));
-  gap: 0.45rem 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+  gap: 0.5rem;
   border-block-start: 1px solid var(--scwv-line);
   margin-block-start: 0.75rem;
   padding-block-start: 0.65rem;
@@ -193,10 +404,9 @@
   box-sizing: border-box;
   inline-size: 100%;
   min-inline-size: 0;
-  padding: 0.25rem 0.125rem;
-  border: 0;
-  border-block-end: 1px solid var(--scwv-control);
-  border-radius: 0;
+  padding: 0.35rem;
+  border: 1px solid var(--scwv-control);
+  border-radius: 5px;
   background: Canvas;
   color: CanvasText;
   font: inherit;
@@ -205,6 +415,8 @@
 }
 
 .scwv-discount-editor input::placeholder { color: var(--scwv-muted); opacity: 1; }
+.scwv-discount-editor .scwv-selected-grade { color: CanvasText; font-weight: 700; }
+.scwv-discount-editor .scwv-selected-grade input { border-color: #009db8; background: color-mix(in srgb, #009db8 12%, Canvas); }
 .scwv-discount-editor p { color: var(--scwv-muted); margin: 0.65rem 0; }
 
 .scwv-discount-actions {
@@ -222,7 +434,7 @@
   padding: 0.25rem 0.65rem;
   min-block-size: 2rem;
   border: 1px solid var(--scwv-control);
-  border-radius: 0;
+  border-radius: 5px;
   color: inherit;
   background: transparent;
   font: inherit;
@@ -230,189 +442,8 @@
 }
 
 .scwv-discount-actions button:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
-
-.scwv-quote[data-layout="stacked"] {
-  display: flex;
-  width: fit-content;
-  flex-basis: 100%;
-  margin-inline-start: 0;
-}
-
-.scwv-compact-quote {
-  --scwv-period-width: min(28%, 9em);
-  gap: 0.08em;
-}
-
-.scwv-quote.scwv-contract-quote {
-  display: flex;
-  inline-size: min(100%, 58em);
-  margin-inline-start: 0;
-  padding-inline-start: 0.44em;
-}
-
-.scwv-quote-summary,
-.scwv-summary-prices,
-.scwv-summary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  min-inline-size: 0;
-}
-
-.scwv-quote-summary {
-  gap: 0.12em 0.65em;
-  padding: 0.15em 0.45em;
-}
-
-.scwv-product-summary {
-  background: var(--scwv-highlight);
-  border-radius: 0.22em;
-  justify-content: space-between;
-}
-
-.scwv-product-summary > .scwv-summary-prices {
-  flex-basis: 100%;
-}
-
-.scwv-summary-prices {
-  gap: 0.15em 0.55em;
-  overflow-wrap: anywhere;
-}
-
-.scwv-summary-prices .scwv-market-price,
-.scwv-summary-prices .scwv-discounted-price {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-
-.scwv-compact-quote :is(.scwv-market-price b, .scwv-copy-price) {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.scwv-compact-quote .scwv-copy-price {
-  max-inline-size: 100%;
-  text-align: start;
-}
-
-.scwv-summary-actions {
-  gap: 0.15em 0.58em;
-}
-
-.scwv-quote .scwv-summary-actions :is(a, a:visited),
-.scwv-quote .scwv-details-toggle {
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 0.19em;
-}
-
-.scwv-quote .scwv-details-toggle {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 0 0.15em;
-  text-align: start;
-}
-
-.scwv-details-toggle::after {
-  content: "";
-  display: inline-block;
-  inline-size: 0.38em;
-  block-size: 0.38em;
-  margin-inline: 0.28em 0.13em;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: translateY(-0.19em) rotate(45deg);
-}
-
-.scwv-details-toggle[aria-expanded="true"]::after {
-  transform: rotate(225deg);
-}
-
-.scwv-summary-actions :focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.scwv-quote-details[hidden] {
-  display: none;
-}
-
-.scwv-quote-details:not([hidden]) {
-  display: flex;
-  flex-direction: column;
-  gap: 0.08em;
-  margin-block-start: 0.12em;
-  padding-block-start: 0.16em;
-  border-block-start: 1px solid var(--scwv-divider);
-}
-
-.scwv-compact-quote:lang(zh),
-.scwv-compact-quote:lang(ja) {
-  --scwv-period-width: min(29%, 5.5em);
-}
-
-.scwv-compact-quote .scwv-daily-quote {
-  display: grid;
-  grid-template-columns: var(--scwv-period-width) minmax(0, 1fr);
-  align-items: baseline;
-  gap: 0.5em;
-  padding: 0.16em 0.45em;
-}
-
-.scwv-quote-period {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.scwv-detail-values {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.12em 0.8em;
-  min-inline-size: 0;
-}
-
-.scwv-detail-values .scwv-prices {
-  column-gap: 0.72em;
-}
-
-.scwv-detail-values .scwv-quote-meta {
-  justify-content: flex-end;
-  margin-inline-start: auto;
-  max-inline-size: 100%;
-}
-
-.scwv-product-quote .scwv-quote-meta {
-  justify-content: flex-start;
-  margin-inline-start: 0;
-}
-
-.scwv-compact-quote .scwv-quote-date {
-  unicode-bidi: isolate;
-}
-
-.scwv-summary-prices > .scwv-quote-date {
-  font-size: 0.88em;
-  color: color-mix(in srgb, currentColor 85%, transparent);
-}
-
-.scwv-compact-quote .scwv-status,
-.scwv-compact-quote .scwv-price-label {
-  color: color-mix(in srgb, currentColor 86%, transparent);
-}
-
-.scwv-sent-quote {
-  border-block-end: 1px solid var(--scwv-divider);
-}
-
-.scwv-provisional {
-  font-size: 0.88em;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
+.scwv-discount-actions button[type="submit"] { background: #006e82; border-color: transparent; color: white; }
+.scwv-discount-actions button[type="submit"]:hover { background: #00566a; }
 
 .scwv-overview {
   margin-block-start: 1em;
@@ -433,33 +464,4 @@
   border-block-end: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   padding-block-end: 0.25em;
   margin-block-end: 0.25em;
-}
-
-@media (max-width: 800px) {
-  .scwv-compact-quote .scwv-daily-quote {
-    display: flex;
-    gap: 0.1em 0.5em;
-  }
-
-  .scwv-detail-values,
-  .scwv-detail-values .scwv-prices {
-    display: contents;
-  }
-}
-
-@media (max-width: 620px) {
-  .scwv-quote {
-    display: flex;
-    width: fit-content;
-    flex-basis: 100%;
-    margin-inline-start: 0;
-  }
-
-  .scwv-quote-meta {
-    flex-basis: 100%;
-  }
-
-  .scwv-detail-values .scwv-quote-meta {
-    flex-basis: auto;
-  }
 }

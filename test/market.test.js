@@ -420,6 +420,57 @@ test('retries a missing yesterday and keeps the confirmed prior date unchanged',
   assert.equal(sim.calls.length, 2);
 });
 
+test('an incoming offer first opened at noon retries a missing yesterday at 10 and 30 minutes across restarts', async () => {
+  const { date, previousDate } = tradingDay(GAME_DAY);
+  const sand = { resource: 44, quality: 7 };
+  const incoming = { realm: 0, resource: 44, qualities: [7],
+    contracts: [date, previousDate, '2026-11-05'].map(date => ({ ...sand, date })) };
+  const sim = scenario(({ stage, quality, resource }, count) => {
+    assert.deepEqual([stage, quality, resource], ['chart', 7, 44]);
+    return { status: 200, data: count < 3
+      ? candles(daily(yesterday - DAY_SECONDS, 1.686), daily(yesterday + DAY_SECONDS, 99))
+      : candles(daily(yesterday, 1.7)) };
+  });
+  sim.session.values.chartToken = 'fixture';
+  for (const [index, minutes] of [10, 30].entries()) {
+    const snapshot = await sim.restart()(incoming);
+    assert.deepEqual(snapshot.quotes.map(q => [q.status, q.vwap]), [
+      ['missing', undefined], ['price', 1.686], ['missing', undefined],
+    ]);
+    assert.equal(snapshot.refreshAt, GAME_DAY + minutes * 60_000);
+    assert.equal(snapshot.quotes[0].retryAt, snapshot.refreshAt);
+    sim.advance((index ? 20 : 10) * 60_000 - 1);
+    assert.deepEqual(await sim.restart()(incoming), snapshot);
+    assert.equal(sim.calls.length, index + 1);
+    sim.advance(1);
+  }
+  const updated = await sim.restart()(incoming);
+  assert.deepEqual(updated.quotes.map(q => q.vwap), [1.7, 1.686, undefined]);
+  assert.equal(sim.calls.length, 3);
+  assert.equal(sim.local.values.quoteCache.entries['0/44/7'].confirmAt, undefined);
+});
+
+test('a delayed confirmation respects rate limits and can still be filled by a native chart', async () => {
+  const q5 = { ...stock, qualities: [5] };
+  const sim = scenario((_, count) => count === 2
+    ? { status: 429, retryAfter: '2400' }
+    : { status: 200, data: candles(daily(yesterday - DAY_SECONDS, 8)) });
+  sim.session.values.chartToken = 'fixture';
+  await sim.service(q5);
+  sim.advance(10 * 60_000);
+  assert.equal((await sim.restart()(q5)).refreshAt, GAME_DAY + 50 * 60_000);
+  sim.advance(20 * 60_000);
+  await sim.restart()(q5);
+  assert.equal(sim.calls.length, 2);
+  sim.advance(20 * 60_000);
+  const exhausted = await sim.restart()(q5);
+  assert.equal(exhausted.refreshAt, tradingDay(GAME_DAY).nextDay);
+  assert.equal(exhausted.quotes[0].status, 'missing');
+  await sim.service.rememberNative({ realm: 0, resource: 16, quality: 5, data: candles(daily(yesterday, 8.5)) });
+  assert.deepEqual((await sim.restart()(q5)).quotes.map(q => q.vwap), [8.5, 8]);
+  assert.equal(sim.calls.length, 3);
+});
+
 test('rechecks yesterday once when an older cache exhausted it before the late publication window', async () => {
   const midnight = tradingDay(GAME_DAY).nextDay;
   const { date, previousDate, nextDay } = tradingDay(midnight);

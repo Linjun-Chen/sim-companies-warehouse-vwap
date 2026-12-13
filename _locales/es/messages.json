@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Antes en existencias"},
   "backgroundReadFailed": {"message":"No se pudo leer el estado de actualización"},
   "contractTodayReference": {"message":"Referencia intradía de hoy"},
-  "contractQuoteDetails": {"message":"Detalles del precio"},
+  "contractQuoteDetails": {"message":"Detalles"},
   "contractSummaryAbove": {"message":"Oferta +{0}"},
   "contractSummaryBelow": {"message":"Oferta −{0}"},
   "contractSummaryEqual": {"message":"Mismo precio"},

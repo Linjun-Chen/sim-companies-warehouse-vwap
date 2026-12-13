@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"曾在庫品質"},
   "backgroundReadFailed": {"message":"無法讀取背景更新狀態"},
   "contractTodayReference": {"message":"今日盤中參考價"},
-  "contractQuoteDetails": {"message":"報價明細"},
+  "contractQuoteDetails": {"message":"明細"},
   "contractSummaryAbove": {"message":"合約高 {0}"},
   "contractSummaryBelow": {"message":"合約低 {0}"},
   "contractSummaryEqual": {"message":"合約同價"},

@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Früher auf Lager"},
   "backgroundReadFailed": {"message":"Aktualisierungsstatus konnte nicht gelesen werden"},
   "contractTodayReference": {"message":"Heutiger Referenzkurs im laufenden Handel"},
-  "contractQuoteDetails": {"message":"Preisdetails"},
+  "contractQuoteDetails": {"message":"Details"},
   "contractSummaryAbove": {"message":"Angebot +{0}"},
   "contractSummaryBelow": {"message":"Angebot −{0}"},
   "contractSummaryEqual": {"message":"Gleicher Preis"},

@@ -84,7 +84,8 @@ async function checkLayout(t, priced, missing) {
         info.style.flex = info.lastElementChild.style.flex = '0 1 auto';
         const quote = card.querySelector('.scwv-contract-quote');
         const actions = card.lastElementChild;
-        for (const width of [1000, 760]) {
+        // Include a desktop card with 553px left after icons, actions and the scrollbar.
+        for (const width of [1000, 955, 760]) {
           main.style.width = width + 'px';
           boxes.push([width, quote.offsetWidth, quote.offsetHeight, actions.offsetTop - info.offsetTop,
             quote.scrollWidth - quote.clientWidth,
@@ -98,9 +99,9 @@ async function checkLayout(t, priced, missing) {
     '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', pathToFileURL(page).href,
   ], { windowsHide: true, timeout: 30_000 });
   const boxes = JSON.parse(stdout.match(/<pre>(.+)<\/pre>/)[1]);
-  assert.equal(boxes.length, 4);
+  assert.equal(boxes.length, 6);
   for (const [width, used, height, wrap, overflow, icon] of boxes) {
-    assert.ok(used >= width - 410 && height < (width === 1000 ? 90 : 130), JSON.stringify(boxes));
+    assert.ok(used >= width - 410 && height < (width >= 955 ? 90 : 130), JSON.stringify(boxes));
     assert.equal(wrap, 0);
     assert.equal(overflow, 0);
     assert.ok(icon >= 12);

@@ -309,7 +309,11 @@ div:has(> .scwv-product-quote) {
 }
 
 @container scwv (max-width: 50em) {
-  .scwv-contract-summary-line { gap: 2px 6px; }
+  .scwv-contract-summary-line { gap: 2px 5px; }
+  .scwv-contract-summary-line .scwv-summary-actions button {
+    padding-inline: 1px;
+    gap: 2px;
+  }
   .scwv-contract-summary-line .scwv-chart-label {
     position: absolute;
     inline-size: 1px;

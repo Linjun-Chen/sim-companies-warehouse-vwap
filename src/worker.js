@@ -226,8 +226,10 @@ chrome.alarms.onAlarm.addListener(alarm => {
 chrome.runtime.onStartup.addListener(() => refreshBackground());
 chrome.runtime.onInstalled.addListener(() => refreshBackground());
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'session' && changes.contractCharts) void refreshOpenWarehouses(incomingRoute).catch(() => {});
-  if (area === 'session' && changes.intradayQuotes) void refreshOpenWarehouses().catch(() => {});
+  if (area === 'session') {
+    if (changes.intradayQuotes || changes.tokenError) void refreshOpenWarehouses().catch(() => {});
+    else if (changes.contractCharts) void refreshOpenWarehouses(incomingRoute).catch(() => {});
+  }
   if (area !== 'local') return;
   const now = Date.now();
   const slot = changes.nextRequestAt;

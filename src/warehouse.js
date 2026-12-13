@@ -166,9 +166,10 @@
     const day = tradingDay();
     const latestDay = day.timestamp + DAY_SECONDS;
     let realm;
-    // The game's contract total identifies the card independently of its language.
-    for (const total of document.querySelectorAll('div[tabindex="0"][aria-label] > div > .erbaczv1')) {
-      const info = total.parentElement.parentElement.firstElementChild;
+    // A generated game class can change. Only accept an unambiguous total
+    // beside the seller, never a time or price from another card or our UI.
+    for (const card of document.querySelectorAll('div[tabindex="0"][aria-label]')) {
+      const info = card.firstElementChild;
       const icon = info?.firstElementChild;
       const line = info?.lastElementChild;
       const seller = line?.querySelector(':scope > a[href]');
@@ -176,7 +177,11 @@
       const price = line?.querySelector(':scope > b');
       if (!company || !price) continue;
 
-      const image = resourceImagePattern.exec(icon?.querySelector(':scope > img')?.src ?? '');
+      const totals = card.querySelectorAll(':scope > div:not(:first-child) > :is(.erbaczv1, div:has(> b):has(time[datetime]))');
+      if (totals.length !== 1) continue;
+      const [total] = totals;
+      const src = icon?.querySelector(':scope > img')?.src ?? '';
+      const image = resourceImagePattern.exec(src.split(/[?#]/, 1)[0]);
       const resource = productIcons.get(image?.[1].toLowerCase());
       const quality = getQuality(icon?.querySelector(':scope > span'));
       if (resource === undefined || quality === null) continue;
@@ -879,8 +884,20 @@
       };
       const chart = showChart ? chartLink({ realm: context.realm, resource }, quality, text) : null;
       const summary = quoteSummary(row, discount, base, chart, incoming ? panel : null);
-      panel.append(...children);
-      show(pill, incoming || children.length ? [summary, panel] : [summary],
+      // If yesterday has no price, surface the selected prior day on its own
+      // line. It never supplies the summary's date, comparison or copy action.
+      const prior = incoming && label === 'yesterday' && ['missing', 'no-trades'].includes(quote?.status) &&
+        days.at(-1)?.label === 'dayBefore' && days.at(-1).quote?.status === 'price' ? children.pop() : null;
+      const content = [summary];
+      if (incoming || children.length) {
+        panel.append(...children);
+        content.push(panel);
+      }
+      if (prior) {
+        prior.classList.add('scwv-contract-alternate');
+        content.push(prior);
+      }
+      show(pill, content,
         JSON.stringify([identity, base.title, summary.dataset.state, summary.textContent, ...renderKey]), sameQuote);
     }
 
@@ -936,8 +953,11 @@
       void refresh(context);
       return;
     }
+    // Reconnect to the local worker promptly. The worker still owns all
+    // market request reservations, including any server-imposed cooldown.
     const now = Date.now();
-    const checkAt = Math.min(result?.refreshAt ?? now + 15 * 60_000, tradingDay(now).nextDay);
+    context.reconnectDelay = result ? 0 : Math.min((context.reconnectDelay || 1_000) * 5, 300_000);
+    const checkAt = Math.min(result?.refreshAt ?? now + (context.reconnectDelay || 15 * 60_000), tradingDay(now).nextDay);
     refreshTimer = setTimeout(() => {
       if (current === context) scan(true);
     }, Math.max(1000, checkAt - now));
@@ -1106,6 +1126,7 @@
       if (document.visibilityState === 'visible') scan(true);
     }, options);
     window.addEventListener('pageshow', () => scan(true), options);
+    window.addEventListener('online', () => scan(true), options);
     window.addEventListener('popstate', () => scan(true), options);
     observer = new MutationObserver(() => {
       if (scanTimer || (!current && !routePattern.test(location.pathname))) return;

@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Previously stocked"},
   "backgroundReadFailed": {"message":"Could not read the update status"},
   "contractTodayReference": {"message":"Today’s intraday reference"},
-  "contractQuoteDetails": {"message":"Quote details"},
+  "contractQuoteDetails": {"message":"Details"},
   "contractSummaryAbove": {"message":"Offer +{0}"},
   "contractSummaryBelow": {"message":"Offer −{0}"},
   "contractSummaryEqual": {"message":"Same price"},

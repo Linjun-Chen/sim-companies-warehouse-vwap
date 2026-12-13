@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Từng có trong kho"},
   "backgroundReadFailed": {"message":"Không đọc được trạng thái cập nhật"},
   "contractTodayReference": {"message":"Giá tham khảo trong ngày"},
-  "contractQuoteDetails": {"message":"Chi tiết giá"},
+  "contractQuoteDetails": {"message":"Chi tiết"},
   "contractSummaryAbove": {"message":"Giá hợp đồng +{0}"},
   "contractSummaryBelow": {"message":"Giá hợp đồng −{0}"},
   "contractSummaryEqual": {"message":"Cùng mức giá"},

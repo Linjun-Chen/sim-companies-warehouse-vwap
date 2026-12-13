@@ -582,6 +582,7 @@ test('changing the Today setting wakes or cancels the stock queue despite stale 
   const tab = { id: 12, url: `${GAME_ORIGIN}/headquarters/warehouse/incoming-contracts/` };
   const sender = { id: extensionId, frameId: 0, documentId: 'incoming', tab, url: tab.url };
   const demand = { realm: 0, products, contracts: [{ resource: 16, quality: 5, date: todayDate }] };
+  let notices = 0;
   const { alarms, listener } = mockChrome(t, {
     local: storage(local), session: storage(session),
     tabs: {
@@ -589,6 +590,7 @@ test('changing the Today setting wakes or cancels the stock queue despite stale 
       async sendMessage(_id, message) {
         if (message.type === 'warehouse-vwap:incoming-targets') return demand;
         assert.equal(message.type, 'warehouse-vwap:refresh');
+        notices++;
       },
     },
   });
@@ -605,6 +607,10 @@ test('changing the Today setting wakes or cancels the stock queue despite stale 
 
   await import('../src/worker.js?today-setting');
   await settle();
+  const before = notices;
+  listener.storage({ tokenError: { oldValue: { status: 'sign-in' } } }, 'session');
+  await settle();
+  assert.equal(notices, before + 1);
   assert.equal((await peek()).quotes[0].status, 'await-close');
   assert.equal(requests.length, 0);
   assert.equal(alarms.has(workAlarm), false);

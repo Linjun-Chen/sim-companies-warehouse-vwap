@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Prima in magazzino"},
   "backgroundReadFailed": {"message":"Impossibile leggere lo stato dell’aggiornamento"},
   "contractTodayReference": {"message":"Prezzo di riferimento intraday"},
-  "contractQuoteDetails": {"message":"Dettagli del prezzo"},
+  "contractQuoteDetails": {"message":"Dettagli"},
   "contractSummaryAbove": {"message":"Offerta +{0}"},
   "contractSummaryBelow": {"message":"Offerta −{0}"},
   "contractSummaryEqual": {"message":"Stesso prezzo"},

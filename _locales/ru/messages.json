@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Ранее в наличии"},
   "backgroundReadFailed": {"message":"Не удалось получить состояние обновления"},
   "contractTodayReference": {"message":"Внутридневная ориентировочная цена"},
-  "contractQuoteDetails": {"message":"Подробности цены"},
+  "contractQuoteDetails": {"message":"Подробности"},
   "contractSummaryAbove": {"message":"Предложение +{0}"},
   "contractSummaryBelow": {"message":"Предложение −{0}"},
   "contractSummaryEqual": {"message":"Та же цена"},

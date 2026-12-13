@@ -1,12 +1,15 @@
-/* Keep the host's icons at their natural size. Only match rows with our
-   direct child, so cleanup also releases all host layout adjustments. */
-div:has(> div > .scwv-contract-quote),
-div:has(> .scwv-contract-quote) {
+/* Inline-size containment makes the quote contribute zero intrinsic width.
+   Let both flex items use the space between the icons and native actions,
+   even if the game sets inline flex styles on the seller or its parent.
+   Removing our quote automatically restores the game's layout. */
+div[tabindex="0"][aria-label] > :first-child:has(> :last-child > .scwv-contract-quote),
+div[tabindex="0"][aria-label] > :first-child > :last-child:has(> .scwv-contract-quote) {
   min-inline-size: 0;
-  flex-grow: 1;
+  flex-grow: 1 !important;
+  flex-shrink: 1 !important;
 }
 
-div:has(> div > .scwv-contract-quote) > :is(:first-child, a),
+div[tabindex="0"][aria-label] > :first-child:has(> :last-child > .scwv-contract-quote) > :is(:first-child, a),
 div:has(> .scwv-product-quote) > span:nth-child(-n+2) {
   flex-shrink: 0;
   white-space: nowrap;
@@ -60,6 +63,15 @@ div:has(> .scwv-product-quote) {
   padding-block: 3px;
   border-block: 1px solid var(--scwv-line);
   inline-size: min(100%, 54em);
+}
+
+.scwv-quote.scwv-contract-quote {
+  /* Give shrink-to-fit and non-flex seller columns a preferred width too. */
+  contain-intrinsic-inline-size: 22em;
+  font-size: max(12px, 0.75em);
+  margin-block: 2px;
+  padding-block: 1px;
+  border-block-end: 0;
 }
 
 .scwv-quote.scwv-product-quote {
@@ -244,22 +256,29 @@ div:has(> .scwv-product-quote) {
 
 /* Contract amounts and the comparison come before the secondary actions. */
 .scwv-quote-details[hidden] { display: none; }
-.scwv-contract-summary-line { gap: 5px 10px; }
+.scwv-contract-summary-line,
+.scwv-contract-alternate { gap: 2px 8px; }
+.scwv-contract-alternate :is(.scwv-detail-values, .scwv-prices) { display: contents; }
+.scwv-contract-alternate .scwv-day { gap: 1px 4px; }
 .scwv-summary-actions:empty { display: none; }
 .scwv-contract-summary-line .scwv-summary-actions {
   margin-inline-start: auto;
-  font-size: max(12px, 0.94em);
+  gap: 2px;
 }
 .scwv-summary-actions :is(a, a:visited, button) { border-color: transparent; }
 .scwv-summary-actions .scwv-discount-trigger { background: color-mix(in srgb, currentColor 6%, transparent); }
+.scwv-contract-summary-line :is(button, a) {
+  padding: 1px 3px;
+  gap: 4px;
+}
 .scwv-contract-summary-line :is(.scwv-day, .scwv-market-price, .scwv-discounted-price) {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 4px;
 }
-.scwv-contract-summary-line .scwv-price-label { font-size: max(11px, 0.88em); }
-.scwv-contract-summary-line .scwv-market-price b { line-height: 26px; }
+.scwv-contract-summary-line .scwv-price-label { font-size: max(11px, 0.92em); }
+.scwv-contract-quote button.scwv-copy-price { padding: 1px 4px; gap: 4px; }
 .scwv-contract-quote .scwv-summary-prices { display: contents; }
 .scwv-contract-quote .scwv-comparison { font-weight: 600; }
 .scwv-comparison[data-direction="above"] { color: color-mix(in srgb, currentColor 50%, #e68021); }
@@ -281,12 +300,20 @@ div:has(> .scwv-product-quote) {
 .scwv-contract-details .scwv-quote-meta { margin-inline-start: auto; }
 .scwv-sent-quote { padding-block-end: 4px; border-block-end: 1px solid var(--scwv-line); }
 
-@container scwv (max-width: 49em) {
-  .scwv-contract-summary-line { gap: 4px 8px; }
-  .scwv-contract-summary-line .scwv-summary-actions :is(a, button) { padding-inline: 4px; }
+.scwv-contract-quote :is(.scwv-contract-summary-line, .scwv-contract-alternate) .scwv-date-year {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-@container scwv (max-width: 42em) {
+@container scwv (max-width: 50em) {
+  .scwv-contract-summary-line { gap: 2px 5px; }
+  .scwv-contract-summary-line .scwv-summary-actions button {
+    padding-inline: 1px;
+    gap: 2px;
+  }
   .scwv-contract-summary-line .scwv-chart-label {
     position: absolute;
     inline-size: 1px;
@@ -297,7 +324,7 @@ div:has(> .scwv-product-quote) {
 }
 
 @container scwv (max-width: 31em) {
-  .scwv-contract-quote .scwv-day { flex-basis: 100%; flex-direction: row; gap: 1px 8px; align-items: center; }
+  .scwv-contract-details .scwv-day { flex-basis: 100%; flex-direction: row; gap: 1px 8px; align-items: center; }
   .scwv-contract-details .scwv-daily-quote { display: flex; }
   .scwv-contract-details :is(.scwv-detail-values, .scwv-prices) { display: contents; }
   .scwv-contract-details .scwv-quote-meta,

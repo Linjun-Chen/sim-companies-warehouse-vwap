@@ -8,7 +8,8 @@ export const { DAY_MS, tradingDay } = globalThis.scwvDates;
 const { DAY_SECONDS, isoDate, utcTimestamp } = globalThis.scwvDates;
 const { readPreferences } = globalThis.scwvPreferences;
 const ERROR_RETRY_MS = 30 * 60_000;
-const EARLY_CANDLE_RECHECK_MS = 10 * 60_000;
+const CANDLE_RECHECK_MS = 10 * 60_000;
+const CANDLE_CONFIRM_MS = 30 * 60_000;
 const LATE_CANDLE_RECHECK_MS = 60 * 60_000;
 const INTRADAY_RECHECK_MS = 60 * 60_000;
 const INTRADAY_LATE_RECHECK_MS = 4 * INTRADAY_RECHECK_MS;
@@ -225,6 +226,9 @@ function readCache(stored, day) {
     }
     if (Object.keys(daily).length || failure || Object.keys(missing).length || Object.keys(invalidDates).length) {
       cache.entries[key] = { daily };
+      if (isTime(missing[day.date]) && isTime(entry.confirmAt) && entry.confirmAt < day.nextDay) {
+        cache.entries[key].confirmAt = entry.confirmAt;
+      }
       if (failure) cache.entries[key].failure = failure;
       if (Object.keys(missing).length) cache.entries[key].missing = missing;
       if (Object.keys(invalidDates).length) cache.entries[key].invalidDates = invalidDates;
@@ -527,6 +531,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
           });
         }
         const { daily, missing = {}, invalidDates = {} } = existing;
+        let { confirmAt } = existing;
         const retryAt = Math.max(nextRequestAt, result.startedAt + ERROR_RETRY_MS);
         let failure;
         if (decoded) {
@@ -552,13 +557,19 @@ export function createQuoteService({ local, session, clock = Date.now }) {
             delete invalidDates[date];
             if (daily[date]) delete missing[date];
             else if (missing[date] === undefined) {
-              // Check early publication without making the last check before the usual final window.
-              const earlyDaily = date === day.date && result.startedAt + ERROR_RETRY_MS < lateCandleCheck(day);
-              missing[date] = earlyDaily ? Math.max(nextRequestAt, result.startedAt + EARLY_CANDLE_RECHECK_MS) : retryAt;
-            }
-            else if (missing[date] !== null && missing[date] <= result.startedAt) {
-              const lateCheck = lateCandleCheck(day);
-              missing[date] = date === day.date && result.startedAt < lateCheck ? Math.max(retryAt, lateCheck) : null;
+              // Check yesterday promptly, even if the first read was late in the day.
+              // Keep the original confirmation deadline across worker restarts and
+              // unrelated chart reads. One chart can also settle the prior day.
+              if (date === day.date) {
+                confirmAt = Math.max(result.startedAt + CANDLE_CONFIRM_MS, lateCandleCheck(day));
+                missing[date] = Math.max(nextRequestAt, result.startedAt + CANDLE_RECHECK_MS);
+              } else {
+                missing[date] = Math.max(nextRequestAt, result.startedAt + CANDLE_CONFIRM_MS);
+              }
+            } else if (missing[date] !== null && missing[date] <= result.startedAt) {
+              const deadline = confirmAt ?? lateCandleCheck(day);
+              missing[date] = date === day.date && result.startedAt < deadline && deadline < day.nextDay
+                ? Math.max(nextRequestAt, deadline) : null;
             }
           }
         } else if (result.status === 404 && !existing.failure?.refreshToken) {
@@ -577,7 +588,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
           tokenError = failure;
           await session.set({ tokenError });
         }
-        cache.entries[key(target)] = { daily, failure, missing, invalidDates };
+        cache.entries[key(target)] = { daily, failure, missing, invalidDates, confirmAt };
         cache = readCache(cache, tradingDay(clock()));
         await local.set({ quoteCache: cache });
       }
@@ -675,6 +686,7 @@ export function createQuoteService({ local, session, clock = Date.now }) {
     for (const date of Object.keys(entry.invalidDates ?? {})) {
       if (entry.daily[date]) delete entry.invalidDates[date];
     }
+    if (entry.daily[day.date]) delete entry.confirmAt;
     if (entry.daily[day.date] && entry.daily[day.previousDate]) delete entry.failure;
     cache.entries[key] = entry;
     await local.set({ quoteCache: cache });

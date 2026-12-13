@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Wcześniej w magazynie"},
   "backgroundReadFailed": {"message":"Nie udało się odczytać stanu aktualizacji"},
   "contractTodayReference": {"message":"Dzisiejsza śróddzienna cena odniesienia"},
-  "contractQuoteDetails": {"message":"Szczegóły ceny"},
+  "contractQuoteDetails": {"message":"Szczegóły"},
   "contractSummaryAbove": {"message":"Oferta +{0}"},
   "contractSummaryBelow": {"message":"Oferta −{0}"},
   "contractSummaryEqual": {"message":"Ta sama cena"},

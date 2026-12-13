@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"Daha önce stokta"},
   "backgroundReadFailed": {"message":"Güncelleme durumu okunamadı"},
   "contractTodayReference": {"message":"Gün içi referans fiyatı"},
-  "contractQuoteDetails": {"message":"Fiyat ayrıntıları"},
+  "contractQuoteDetails": {"message":"Ayrıntılar"},
   "contractSummaryAbove": {"message":"Teklif +{0}"},
   "contractSummaryBelow": {"message":"Teklif −{0}"},
   "contractSummaryEqual": {"message":"Aynı fiyat"},

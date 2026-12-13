@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
 import { createQuoteService, REQUEST_INTERVAL_MS, tradingDay } from '../src/market.js';
 
@@ -42,6 +47,65 @@ function contract(id, icon, quality, { sent, price = '$1.710' } = {}) {
       ${sent ? `<div><span><time datetime="${sent}">8 days ago</time></span></div>` : ''}
       <b>$85,500</b></div><div>(20x) <button>ACCEPT</button></div></div>
   </div>`;
+}
+
+// JSDOM cannot measure CSS. Render just the synthetic cards in an isolated
+// local browser with the real stylesheet, allowing the seller to shrink.
+async function checkLayout(t, priced, missing) {
+  const chrome = process.env.CHROME_BIN || [
+    '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  ].find(existsSync);
+  if (!chrome) return t.skip('Set CHROME_BIN to run the layout test');
+  const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+  await mkdir(dist, { recursive: true });
+  const dir = await mkdtemp(join(dist, 'contract-layout-'));
+  t.after(async () => {
+    assert.equal(dirname(await realpath(dir)), await realpath(dist));
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const css = await readFile(new URL('../src/warehouse.css', import.meta.url), 'utf8');
+  const page = join(dir, 'cards.html');
+  await writeFile(page, `<!doctype html><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+    <style>
+      ${css}
+      body {font:16px sans-serif}
+      main > div {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start}
+      main > div > div:first-child {display:flex; align-items:flex-start}
+      main > div > div:first-child > :not(:last-child) {width:56px}
+      main > div > div:last-child {width:290px}
+    </style>
+    <main>${priced}${missing}</main><pre></pre>
+    <script>
+      const main = document.querySelector('main');
+      const boxes = [];
+      for (const card of main.children) {
+        const info = card.firstElementChild;
+        info.style.flex = info.lastElementChild.style.flex = '0 1 auto';
+        const quote = card.querySelector('.scwv-contract-quote');
+        const actions = card.lastElementChild;
+        // Include a desktop card with 553px left after icons, actions and the scrollbar.
+        for (const width of [1000, 955, 760]) {
+          main.style.width = width + 'px';
+          boxes.push([width, quote.offsetWidth, quote.offsetHeight, actions.offsetTop - info.offsetTop,
+            quote.scrollWidth - quote.clientWidth,
+            Math.max(...Array.from(quote.querySelectorAll('.scwv-icon-copy'), icon => icon.offsetWidth))]);
+        }
+      }
+      document.querySelector('pre').textContent = JSON.stringify(boxes);
+    </script>`);
+  const { stdout } = await promisify(execFile)(chrome, [
+    '--headless', '--disable-extensions', '--disable-background-networking', '--no-first-run',
+    '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', pathToFileURL(page).href,
+  ], { windowsHide: true, timeout: 30_000 });
+  const boxes = JSON.parse(stdout.match(/<pre>(.+)<\/pre>/)[1]);
+  assert.equal(boxes.length, 6);
+  for (const [width, used, height, wrap, overflow, icon] of boxes) {
+    assert.ok(used >= width - 410 && height < (width >= 955 ? 90 : 130), JSON.stringify(boxes));
+    assert.equal(wrap, 0);
+    assert.equal(overflow, 0);
+    assert.ok(icon >= 12);
+  }
 }
 
 function deliver(listener, message, sender) {
@@ -824,7 +888,10 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   const sent = `${date}T12:00:00Z`;
   const { window } = new JSDOM(`<!doctype html><main>
     ${contract('sand-q7', sandIcon, 7, { sent })}
-    ${contract('another-q7', sandIcon, 7, { sent: '2026-11-28T02:00:00+08:00' })}
+    ${contract('another-q7', sandIcon, 7, { sent: '2026-11-28T02:00:00+08:00' })
+      .replace('erbaczv1', 'new-total').replace('.png', '.png?v=9#image')}
+    ${contract('ambiguous', sandIcon, 7, { sent })
+      .replace('<div>(20x)', '<div class="erbaczv1"><b>$123</b></div><div>(20x)')}
     ${contract('sent-today', sandIcon, 7, { sent: '2026-11-29T01:00:00Z' })}
     ${contract('sand-q0', sandIcon, 0, { sent, price: '$1.200' })}
     ${contract('silicon-q5', 'resources/silicon', 5, { sent })}
@@ -891,6 +958,56 @@ test('incoming offers show cached quotes for their own realm, product, and grade
   assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.kind), ['contractDay', 'dayBefore']);
   assert.equal(dayRows('sent-today')[0].dataset.state, 'await-close');
   assert.equal(dayRows('sent-today')[0].dataset.date, todayDate);
+  assert.equal(quote('ambiguous'), null);
+  assert.equal(dayRows('another-q7')[0].dataset.date, previousDate);
+
+  const pricedCard = window.document.getElementById('sand-q7').outerHTML;
+  const original = entries['0/44/7'];
+  async function replaceQ7(entry) {
+    const oldValue = structuredClone(local.quoteCache);
+    entries['0/44/7'] = entry;
+    storageChanged({ quoteCache: { oldValue, newValue: local.quoteCache } }, 'local');
+    await settle();
+  }
+  for (const daily of [{}, { [date]: { status: 'no-trades', volume: 0, source: 'native' } }]) {
+    await replaceQ7({ daily: { ...daily, [previousDate]: price(1.5) }, missing: { [date]: null } });
+    assert.equal(summary('sand-q7').dataset.state, daily[date] ? 'no-trades' : 'missing');
+    assert.equal(summary('sand-q7').dataset.sourceDate, date);
+    assert.equal(summary('sand-q7').querySelector('.scwv-copy-price, .scwv-comparison'), null);
+    const prior = quote('sand-q7').querySelector('.scwv-contract-alternate');
+    assert.equal(prior.dataset.date, previousDate);
+    assert.equal(prior.closest('[hidden]'), null);
+    assert.match(prior.textContent, /前天.*市价 VWAP \$1\.500.*折后价 \$1\.350/);
+    assert.equal(prior.querySelectorAll('.scwv-copy-price').length, 1);
+    if (!daily[date]) {
+      const missingCard = window.document.getElementById('another-q7').outerHTML;
+      await t.test('short seller names keep both quotes wide and actions on the same line',
+        subtest => checkLayout(subtest, pricedCard, missingCard));
+    }
+    toggle('sand-q7').click();
+    assert.deepEqual(dayRows('sand-q7').map(row => row.dataset.kind), ['contractDay', 'dayBefore']);
+    toggle('sand-q7').click();
+    await replaceQ7(original);
+    assert.equal(quote('sand-q7').querySelector('.scwv-contract-alternate'), null);
+    assert.equal(summary('sand-q7').dataset.state, 'price');
+  }
+
+  const send = window.chrome.runtime.sendMessage;
+  const schedule = t.mock.method(window, 'setTimeout');
+  window.chrome.runtime.sendMessage = async () => null;
+  window.dispatchEvent(new window.Event('pageshow'));
+  await settle();
+  assert.match(summary('silicon-q5').textContent, /仓库报价未连接/);
+  const reconnect = schedule.mock.calls.find(call => call.arguments[1] === 5000);
+  assert.ok(reconnect);
+  reconnect.arguments[0]();
+  await settle();
+  assert.ok(schedule.mock.calls.some(call => call.arguments[1] === 25000));
+  window.chrome.runtime.sendMessage = send;
+  window.dispatchEvent(new window.Event('online'));
+  await settle();
+  assert.match(summary('silicon-q5').textContent, /暂无日线缓存/);
+  schedule.mock.restore();
 
   function changeDays(quoteDays, today = false) {
     local.quoteSettings = { ...local.quoteSettings, quoteDays, display: { today } };

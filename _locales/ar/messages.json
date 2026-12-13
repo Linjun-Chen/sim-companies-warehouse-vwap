@@ -13,7 +13,7 @@
   "backgroundFormerStock": {"message":"كان في المخزون"},
   "backgroundReadFailed": {"message":"تعذّرت قراءة حالة التحديث"},
   "contractTodayReference": {"message":"السعر المرجعي خلال اليوم"},
-  "contractQuoteDetails": {"message":"تفاصيل السعر"},
+  "contractQuoteDetails": {"message":"التفاصيل"},
   "contractSummaryAbove": {"message":"العرض أعلى بـ {0}"},
   "contractSummaryBelow": {"message":"العرض أقل بـ {0}"},
   "contractSummaryEqual": {"message":"السعر نفسه"},
